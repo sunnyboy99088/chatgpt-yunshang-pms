@@ -100,7 +100,8 @@ CREATE TABLE ledger_records (
   locked INTEGER NOT NULL DEFAULT 0,
   receipt_biz_date TEXT NOT NULL DEFAULT '',
   receipt_shift TEXT NOT NULL DEFAULT '',
-  admin_adjustment_token TEXT NOT NULL DEFAULT ''
+  admin_adjustment_token TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE login_attempts (
