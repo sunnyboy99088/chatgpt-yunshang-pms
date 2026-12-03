@@ -6325,6 +6325,7 @@ async function saveOtaPlatformAction(payload, successText) {
     const res = await fetch('/api/platforms', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) throw new Error(data.error || '操作失败');
+    if (data.version) __pmsDbVersion = data.version;
     state.otaPlatforms = (data.platforms || []).map(p => ({ id:p.id, name:p.name, enabled:!!p.enabled }));
     showToast(successText || '线上平台已更新', 'success');
     renderAll();
