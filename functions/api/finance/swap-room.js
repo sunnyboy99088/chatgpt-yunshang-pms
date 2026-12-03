@@ -104,6 +104,11 @@ export async function onRequestPost(context) {
       THEN 'swap_room' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9`)
     .bind(operationId,key,ledgerId,newRoomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),oldRoomId,oldMarker,newRoomId,ledgerId));
   try {
+    statements.push(db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at)
+      SELECT 'syncVersion',?1,?2 WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?3)
+      ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`)
+      .bind(JSON.stringify(String(Date.now())),createdAt,key));
+
     await db.batch(statements);
     const committed=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
     if (!committed || committed.operation_type !== "swap_room") return fail("房间状态已被其他操作改变，换房未完成，所有变更均已回滚，请刷新后重试",409);
