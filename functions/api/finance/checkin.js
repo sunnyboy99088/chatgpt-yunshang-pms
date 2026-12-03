@@ -128,10 +128,11 @@ export async function onRequestPost(context) {
   // 因此每项后续写入均由房态标记、订单核销状态及库存审计记录数量共同门控。
   const roomMarker=`checkin:${key}`;
   const orderRoom=roomId;
+  const orderRedeemedBefore=order ? Math.max(0,Number(order.redeemed_rooms)||0) : 0;
   const roomGate="EXISTS(SELECT 1 FROM rooms WHERE room_no=? AND status='occupied' AND stay_json=? AND updated_at=?)";
   const roomGateValues=[roomId,JSON.stringify(stay),roomMarker];
   const orderGate=order
-    ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=? AND redeemed_rooms>0 AND instr('/'||replace(used_room,' ','')||'/', '/'||?||'/')>0)"
+    ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=? AND redeemed_rooms=${orderRedeemedBefore+1} AND instr('/'||replace(used_room,' ','')||'/', '/'||?||'/')>0)"
     : "";
   const orderGateValues=order?[order.order_no,orderRoom]:[];
   const statements=[
@@ -148,11 +149,11 @@ export async function onRequestPost(context) {
         redeemed_rooms=redeemed_rooms+1,
         used=CASE WHEN redeemed_rooms+1>=booked_rooms THEN 1 ELSE 0 END,
         used_room=CASE WHEN trim(used_room)='' THEN ?1 ELSE used_room||'/'||?1 END
-      WHERE order_no=?2 AND used=0 AND status=0 AND redeemed_rooms<booked_rooms
+      WHERE order_no=?2 AND used=0 AND status=0 AND redeemed_rooms=?3 AND redeemed_rooms<booked_rooms
         AND (reserved_room='' OR reserved_room=?1)
         AND instr('/'||replace(used_room,' ','')||'/', '/'||?1||'/')=0
         AND ${roomGate}`)
-      .bind(orderRoom,order.order_no,...roomGateValues));
+      .bind(orderRoom,order.order_no,orderRedeemedBefore,...roomGateValues));
   }
 
   for(const item of rentedPeripherals){
@@ -170,7 +171,7 @@ export async function onRequestPost(context) {
   const stockParamStart=order?15:13;
   const stockIdPlaceholders=stockEventIds.map((_,i)=>`?${stockParamStart+i}`).join(",")||"SELECT NULL WHERE 0";
   const commitGate=`EXISTS(SELECT 1 FROM rooms WHERE room_no=?10 AND status='occupied' AND stay_json=?11 AND updated_at=?12)`
-    + (order ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?13 AND redeemed_rooms>0 AND instr('/'||replace(used_room,' ','')||'/', '/'||?14||'/')>0)" : "")
+    + (order ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?13 AND redeemed_rooms=${orderRedeemedBefore+1} AND instr('/'||replace(used_room,' ','')||'/', '/'||?14||'/')>0)" : "")
     + ` AND (SELECT COUNT(*) FROM inventory_audit_events WHERE event_id IN (${stockIdPlaceholders}))=?${stockParamStart+stockEventIds.length}`;
   const commitGateValues=[...roomGateValues,...orderGateValues,...stockEventIds,rentedPeripherals.length];
 
