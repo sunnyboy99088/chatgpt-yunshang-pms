@@ -18,8 +18,12 @@ async function listTargets(db,user){
 async function recalcClosedShift(db,bizDate,shiftName){
   const handover=await db.prepare("SELECT actual_by_channel_json FROM shift_handover_records WHERE biz_date=?1 AND shift_name=?2").bind(bizDate,shiftName).first();
   if(!handover)return;
-  const rows=await db.prepare("SELECT channel,SUM(fee+deposit) AS total FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline' GROUP BY channel").bind(bizDate,shiftName).all();
+  const [rows,depositRow]=await Promise.all([
+    db.prepare("SELECT channel,SUM(fee) AS total FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline' AND fee<>0 GROUP BY channel").bind(bizDate,shiftName).all(),
+    db.prepare("SELECT COALESCE(SUM(deposit),0) AS total FROM ledger_records WHERE biz_date=?1 AND shift=?2").bind(bizDate,shiftName).first()
+  ]);
   const pms={};(rows.results||[]).forEach(r=>pms[String(r.channel||'未指定')]=money(r.total||0));
+  const depositNet=money(Number(depositRow?.total||0));
   const actual=parseJson(handover.actual_by_channel_json);
   const names=new Set([...Object.keys(pms),...Object.keys(actual)]);
   let pmsTotal=0,actualTotal=0;
@@ -28,8 +32,8 @@ async function recalcClosedShift(db,bizDate,shiftName){
   const channelMismatch=[...names].some(n=>Math.abs(money(Number(actual[n]||0)-Number(pms[n]||0)))>0.009);
   const allIds=await db.prepare('SELECT id FROM ledger_records WHERE biz_date=?1 AND shift=?2 ORDER BY biz_time,id').bind(bizDate,shiftName).all();
   const ids=(allIds.results||[]).map(x=>x.id);
-  await db.prepare(`UPDATE shift_handover_records SET pms_by_channel_json=?1,pms_offline_total=?2,overage=?3,shortage=?4,channel_mismatch=?5,locked_ledger_ids_json=?6,ledger_count=?7 WHERE biz_date=?8 AND shift_name=?9`)
-    .bind(JSON.stringify(pms),money(pmsTotal),Math.max(0,diff),Math.max(0,-diff),channelMismatch?1:0,JSON.stringify(ids),ids.length,bizDate,shiftName).run();
+  await db.prepare(`UPDATE shift_handover_records SET pms_by_channel_json=?1,pms_offline_total=?2,overage=?3,shortage=?4,channel_mismatch=?5,locked_ledger_ids_json=?6,ledger_count=?7,deposit_net=?8 WHERE biz_date=?9 AND shift_name=?10`)
+    .bind(JSON.stringify(pms),money(pmsTotal),Math.max(0,diff),Math.max(0,-diff),channelMismatch?1:0,JSON.stringify(ids),ids.length,depositNet,bizDate,shiftName).run();
 }
 
 export async function onRequestGet(context){
