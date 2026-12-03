@@ -12,8 +12,8 @@ export async function onRequestGet(context) {
   if (!["name", "idCard", "phone"].includes(field)) return fail("无效的匹配字段");
   const q = field === "idCard" ? raw.toUpperCase() : raw;
   if (field === "name" && q.length < 2) return jsonResp({ ok: true, records: [] });
-  if (field === "idCard" && !/^\\d{17}[\\dX]$/.test(q)) return jsonResp({ ok: true, records: [] });
-  if (field === "phone" && !/^1[3-9]\\d{9}$/.test(q)) return jsonResp({ ok: true, records: [] });
+  if (field === "idCard" && !/^\d{17}[\dX]$/.test(q)) return jsonResp({ ok: true, records: [] });
+  if (field === "phone" && !/^1[3-9]\d{9}$/.test(q)) return jsonResp({ ok: true, records: [] });
 
   const column = field === "name" ? "guest_name" : field === "idCard" ? "id_card" : "phone";
   const predicate = field === "name" ? `${column} LIKE ?1` : `${column} = ?1`;
