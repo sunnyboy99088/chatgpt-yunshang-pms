@@ -2961,17 +2961,12 @@ function renderRoomsPage() {
       const chLabel = s.payMode === 'offline' ? `线下·${s.channel}` : `线上·${s.channel}`;
       const stayBadge = s.stayType === 'hour' ? `钟点房(${s.hours}h)` : `全日(${s.days}天)`;
 
+      // 房态卡片只占用紧凑的两行空间，避免多种外设把整张卡片撑得过长。
+      const periSummaryText = borrowedArr.map(item => `${item.name} ×${item.qty}`).join('、');
       const periListHtml = borrowedArr.length
-        ? `<div class="room-peri-strip">
-            ${borrowedArr.map(item => `
-              <div class="room-peri-chip">
-                <div style="display:flex;align-items:center;gap:7px;min-width:0;">
-                  ${renderPeriImage4x3Html(item.periId, 'xs')}
-                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:#0F172A;">${item.name}</span>
-                </div>
-                <span class="badge badge-occupied" style="flex-shrink:0;">×${item.qty}</span>
-              </div>
-            `).join('')}
+        ? `<div style="margin-top:5px;padding:6px 8px;border-radius:7px;background:#F8FAFC;border:1px solid #E2E8F0;display:flex;align-items:flex-start;gap:6px;min-width:0;">
+            <span style="font-size:11px;color:#64748B;white-space:nowrap;flex-shrink:0;">外设</span>
+            <span title="${periSummaryText.replace(/"/g, '&quot;')}" style="font-size:11.5px;line-height:1.55;color:#334155;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;">${periSummaryText}</span>
           </div>`
         : `<div style="margin-top:4px;font-size:11.5px;color:#94A3B8;">暂未租借外设</div>`;
 
@@ -3410,7 +3405,7 @@ function renderCiPeripheralPicker() {
           ${renderPeriImage4x3Html(p, 'sm')}
           <div style="font-size:12px;">
             <strong>${p.name}</strong>
-            <div style="color:#64748B;">[${p.category}] 可借 ${p.available}件 · 租金¥${p.rentFee}</div>
+            <div style="color:#64748B;">[${p.category}] 可借 ${p.available}件</div>
           </div>
         </label>
         <div style="width:132px;">
@@ -3693,27 +3688,29 @@ function renderPeripheralModalContent() {
     listEl.innerHTML = '<div class="alert-box alert-info">该房间目前没有已借外设，可在下方按分类勾选多种外设一次性租借。</div>';
   } else {
     listEl.innerHTML = borrowed.map((item, idx) => `
-      <div class="card" style="margin-bottom:8px;padding:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <div style="display:flex;align-items:center;gap:10px;">
+      <div class="card" style="margin-bottom:7px;padding:8px 10px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:7px;flex:1 1 150px;min-width:0;">
             ${renderPeriImage4x3Html(item.periId, 'sm')}
-            <div>
-              <strong>${item.name}</strong>
-              <span class="badge" style="background:#EEF2FF;color:#4F46E5;margin-left:6px;">当前在借 ${item.qty} 件</span>
+            <div style="min-width:0;">
+              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                <strong style="font-size:13px;">${item.name}</strong>
+                <span class="badge" style="background:#EEF2FF;color:#4F46E5;">在借 ${item.qty} 件</span>
+              </div>
+              <div style="font-size:10px;color:#94A3B8;">${formatFullDateTimeStr(item.time)}</div>
             </div>
           </div>
-          <span style="font-size:12px;color:#64748B;">借出 ${formatFullDateTimeStr(item.time)}</span>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <div style="width:126px;">
-            <div class="stepper-group">
-              <button type="button" class="stepper-btn" onclick="stepPmItemQty(${idx}, -1)">−</button>
-              <input type="number" id="pmActionQty_${idx}" class="stepper-input" min="1" max="${item.qty}" value="1" oninput="clampPmItemQty(${idx})">
-              <button type="button" class="stepper-btn" onclick="stepPmItemQty(${idx}, 1)">+</button>
+          <div style="display:flex;align-items:center;gap:6px;flex:0 0 auto;">
+            <div style="width:112px;">
+              <div class="stepper-group">
+                <button type="button" class="stepper-btn" onclick="stepPmItemQty(${idx}, -1)">−</button>
+                <input type="number" id="pmActionQty_${idx}" class="stepper-input" min="1" max="${item.qty}" value="1" oninput="clampPmItemQty(${idx})">
+                <button type="button" class="stepper-btn" onclick="stepPmItemQty(${idx}, 1)">+</button>
+              </div>
             </div>
+            <button class="btn-success btn-sm" style="white-space:nowrap;padding:7px 9px;" onclick="handleRoomPeripheralAction(${idx}, 'return')">归还</button>
+            <button class="btn-danger btn-sm" style="white-space:nowrap;padding:7px 9px;" onclick="handleRoomPeripheralAction(${idx}, 'damage')">报损</button>
           </div>
-          <button class="btn-success btn-sm" onclick="handleRoomPeripheralAction(${idx}, 'return')">归还选中数量</button>
-          <button class="btn-danger btn-sm" onclick="handleRoomPeripheralAction(${idx}, 'damage')">报损选中数量</button>
         </div>
       </div>
     `).join('');
