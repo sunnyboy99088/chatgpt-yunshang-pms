@@ -8,6 +8,8 @@ export async function onRequestGet(context){
 }
 export async function onRequestPost(context){
  const user=await getAuthenticatedUser(context);if(!user)return fail("请先登录",401);const db=context.env.DB;
+ const now=()=>new Date().toISOString();
+ const bumpVersion=()=>db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`).bind(JSON.stringify(String(Date.now())),now());
  try{
   const b=await context.request.json(),action=String(b.action||"");
   if(action==="reset_password"){
@@ -15,7 +17,7 @@ export async function onRequestPost(context){
    const target=await db.prepare("SELECT id,role FROM users WHERE id=?1").bind(id).first();if(!target)return fail("员工账号不存在",404);
    const allowed=id===user.id||user.role==="admin"||(user.role==="director"&&target.role==="cashier");if(!allowed)return fail("无权重置该员工密码",403);
    const salt=generateRandomHex(16),hash=await hashPassword(pwd,salt);
-   await db.batch([db.prepare("UPDATE users SET password_salt=?1,password_hash=?2 WHERE id=?3").bind(salt,hash,id),db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id)]);
+   await db.batch([db.prepare("UPDATE users SET password_salt=?1,password_hash=?2 WHERE id=?3").bind(salt,hash,id),db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id),bumpVersion()]);
    return jsonResp({ok:true,sessionCleared:true});
   }
   if(action==="create"){
@@ -25,7 +27,7 @@ export async function onRequestPost(context){
    if(!username||!displayName||password.length<6)return fail("账号、姓名不能为空，初始密码至少6位");
    if(await db.prepare("SELECT id FROM users WHERE username=?1").bind(username).first())return fail("登录账号已存在");
    const salt=generateRandomHex(16),hash=await hashPassword(password,salt),id="u_"+crypto.randomUUID();
-   await db.prepare("INSERT INTO users(id,username,display_name,role,password_salt,password_hash,enabled,created_at) VALUES(?1,?2,?3,?4,?5,?6,1,?7)").bind(id,username,displayName,role,salt,hash,new Date().toISOString()).run();return jsonResp({ok:true,id,role});
+   await db.batch([db.prepare("INSERT INTO users(id,username,display_name,role,password_salt,password_hash,enabled,created_at) VALUES(?1,?2,?3,?4,?5,?6,1,?7)").bind(id,username,displayName,role,salt,hash,now()),bumpVersion()]);return jsonResp({ok:true,id,role});
   }
   if(user.role!=="admin")return fail("修改员工资料、角色、状态和删除账号仅超级管理员可操作",403);
   if(action==="update"){
@@ -40,10 +42,11 @@ export async function onRequestPost(context){
     const salt=generateRandomHex(16),hash=await hashPassword(pwd,salt);
     await db.batch([
      db.prepare("UPDATE users SET display_name=?1,role=?2,password_salt=?3,password_hash=?4 WHERE id=?5").bind(displayName,role,salt,hash,id),
-     db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id)
+     db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id),
+     bumpVersion()
     ]);
    }else{
-    await db.prepare("UPDATE users SET display_name=?1,role=?2 WHERE id=?3").bind(displayName,role,id).run();
+    await db.batch([db.prepare("UPDATE users SET display_name=?1,role=?2 WHERE id=?3").bind(displayName,role,id),bumpVersion()]);
    }
    return jsonResp({ok:true});
   }
@@ -56,12 +59,12 @@ export async function onRequestPost(context){
     const enabled=b.enabled?1:0;
     if(!enabled)await db.batch([
      db.prepare("UPDATE users SET enabled=?1 WHERE id=?2").bind(enabled,id),
-     db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id)
+     db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id),bumpVersion()
     ]);
-    else await db.prepare("UPDATE users SET enabled=1 WHERE id=?1").bind(id).run();
+    else await db.batch([db.prepare("UPDATE users SET enabled=1 WHERE id=?1").bind(id),bumpVersion()]);
     return jsonResp({ok:true});
    }
-   await db.batch([db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id),db.prepare("DELETE FROM users WHERE id=?1").bind(id)]);return jsonResp({ok:true});
+   await db.batch([db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id),db.prepare("DELETE FROM users WHERE id=?1").bind(id),bumpVersion()]);return jsonResp({ok:true});
   }
   return fail("未知操作类型");
  }catch(e){return fail(e.message||"员工账号操作失败",500);}
