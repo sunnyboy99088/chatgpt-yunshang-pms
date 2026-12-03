@@ -7,7 +7,7 @@
   const platformForUrl = (url) => {
     try {
       const u = new URL(url, location.href);
-      if (u.hostname === "ebooking.ctrip.com" && u.pathname.includes("/queryOrderList")) return "ctrip";
+      if (u.hostname === "ebooking.ctrip.com") return "ctrip";
       if (pageIsMeituan) return "meituan";
       if (/meituan\.com$/.test(u.hostname)) return "meituan";
     } catch {}
@@ -24,7 +24,9 @@
         arrival: o.arrival,
         departure: o.departure,
         liveDays: o.liveDays,
-        totalCostPrice: o.totalCostPrice,
+        totalCostPrice: o.totalCostPrice ?? o.totalCost ?? o.preTaxCost ??
+          o.orderRateInfo?.costRateInfo?.finalTotal ??
+          (Array.isArray(o.orderRoomPrices) ? o.orderRoomPrices.reduce((sum, p) => sum + (Number(p?.costPrice) || 0) * Math.max(1, Number(p?.quantity) || 1), 0) : undefined),
         orderStatusType: o.orderStatusType,
         orderStatusDesc: o.orderStatusDesc,
         orderType: o.orderType,
@@ -51,6 +53,18 @@
     if (platform === "ctrip") {
       const list = Array.isArray(data?.orderList) ? data.orderList : Array.isArray(data?.data?.orderList) ? data.data.orderList : null;
       if (list) return { platform, orders: sanitize(platform, list), total: Number(data?.total ?? data?.data?.total ?? 0) };
+      const detail = data?.detail;
+      if (detail && (detail.orderID != null || detail.orderId != null) &&
+          (Array.isArray(detail.orderRoomPrices) || detail.totalCost != null || detail.preTaxCost != null)) {
+        const normalizedDetail = {
+          ...detail,
+          orderId: detail.orderID ?? detail.orderId,
+          totalCostPrice: detail.totalCost ?? detail.preTaxCost ??
+            detail.orderRateInfo?.costRateInfo?.finalTotal ??
+            (Array.isArray(detail.orderRoomPrices) ? detail.orderRoomPrices.reduce((sum, p) => sum + (Number(p?.costPrice) || 0) * Math.max(1, Number(p?.quantity) || 1), 0) : undefined)
+        };
+        return { platform, orders: sanitize(platform, [normalizedDetail]), total: 1 };
+      }
     } else {
       const looksLikeOrder = value => value && typeof value === "object" &&
         (value.orderId != null || value.orderNo != null) &&
