@@ -482,13 +482,24 @@ export async function onRequestPost(context) {
     if (oversizedImage) {
       return jsonResp({ ok: false, error: `外设“${oversizedImage.name || oversizedImage.id}”的图片超过500KB，请重新上传压缩图片。` }, 413);
     }
-    const existingOfflineChannels = await db.prepare("SELECT id FROM payment_channels WHERE channel_type='offline'").all();
+    const [existingOfflineChannels, existingOnlineChannels] = await Promise.all([
+      db.prepare("SELECT id FROM payment_channels WHERE channel_type='offline'").all(),
+      db.prepare("SELECT id FROM payment_channels WHERE channel_type='online'").all()
+    ]);
     const desiredOfflineChannelIds = new Set((Array.isArray(st.offlineChannels) ? st.offlineChannels : []).map((c, i) => String(c.id ?? `offline_${i}`)));
+    const desiredOnlinePlatformIds = new Set((Array.isArray(st.otaPlatforms) ? st.otaPlatforms : []).map((p, i) => String(p.id ?? `online_${i}`)));
     const statements = [];
     if (Array.isArray(st.offlineChannels)) {
       for (const oldChannel of (existingOfflineChannels.results || [])) {
         if (!desiredOfflineChannelIds.has(String(oldChannel.id))) {
           statements.push(db.prepare("DELETE FROM payment_channels WHERE id=?1 AND channel_type='offline'").bind(String(oldChannel.id)));
+        }
+      }
+    }
+    if (Array.isArray(st.otaPlatforms) && user.role === "admin") {
+      for (const oldPlatform of (existingOnlineChannels.results || [])) {
+        if (!desiredOnlinePlatformIds.has(String(oldPlatform.id))) {
+          statements.push(db.prepare("DELETE FROM payment_channels WHERE id=?1 AND channel_type='online'").bind(String(oldPlatform.id)));
         }
       }
     }
