@@ -159,10 +159,11 @@ export async function onRequestPost(context) {
   }
 
   const stockEventIds=rentedPeripherals.map(item=>`inventory:checkin:${key}:${item.periId}`);
-  const stockIdPlaceholders=stockEventIds.map((_,i)=>`?${15+i}`).join(",")||"SELECT NULL WHERE 0";
+  const stockParamStart=order?15:13;
+  const stockIdPlaceholders=stockEventIds.map((_,i)=>`?${stockParamStart+i}`).join(",")||"SELECT NULL WHERE 0";
   const commitGate=`EXISTS(SELECT 1 FROM rooms WHERE room_no=?10 AND status='occupied' AND stay_json=?11 AND updated_at=?12)`
     + (order ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?13 AND used=1 AND used_room=?14)" : "")
-    + ` AND (SELECT COUNT(*) FROM inventory_audit_events WHERE event_id IN (${stockIdPlaceholders}))=?${15+stockEventIds.length}`;
+    + ` AND (SELECT COUNT(*) FROM inventory_audit_events WHERE event_id IN (${stockIdPlaceholders}))=?${stockParamStart+stockEventIds.length}`;
   const commitGateValues=[...roomGateValues,...orderGateValues,...stockEventIds,rentedPeripherals.length];
 
   statements.push(
