@@ -77,25 +77,33 @@ export async function onRequestPost(context) {
       WHERE EXISTS(SELECT 1 FROM ledger_records WHERE id=?2)`)
       .bind(`finance:${ledgerId}`, ledgerId, -deposit, shift.business_date, shift.shift_name, user.id, user.displayName, user.role, createdAt, JSON.stringify({ roomId, guestName: stay.guestName, originalDeposit: deposit })));
   }
+  const returnEventIds = [];
   borrowed.forEach((item, index) => {
-    // 退房自动归还外设时，同批释放 D1 可借库存，避免只写日志却造成库存长期少算。
+    // 库存更新必须真实命中后才能生成审计和归还流水，避免并发删除/变更库存时出现“有归还记录、库存未增加”。
+    const eventId = `inventory:checkout:${key}:${index}`;
+    returnEventIds.push(eventId);
     statements.push(db.prepare(`UPDATE peripherals SET available=available+?1 WHERE id=?2 AND EXISTS(
       SELECT 1 FROM rooms WHERE room_no=?3 AND status='cleaning' AND updated_at=?4 AND stay_json IS NULL)`)
       .bind(Number(item.qty), String(item.periId), roomId, marker));
-    statements.push(db.prepare(`INSERT OR IGNORE INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator,peri_id)
-      SELECT ?1,'borrow',?2,'酒店',?3,?4,?5,'退房归还',?6,0,0,?7,?8
-      WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?9 AND status='cleaning' AND updated_at=?10 AND stay_json IS NULL)`)
-      .bind(`PB${key}_${index}`, createdAt, `${roomId}房`, String(stay.guestName), String(item.name), Number(item.qty), user.displayName, String(item.periId), roomId, marker));
     statements.push(db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json)
       SELECT ?1,'checkout_return',?2,?3,?4,?5,?6,?7,?8,?9,?10
-      WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?11 AND status='cleaning' AND updated_at=?12 AND stay_json IS NULL)`)
-      .bind(`inventory:checkout:${key}:${index}`, String(item.name), Number(item.qty), user.id, user.displayName, user.role, createdAt, shift.business_date, shift.shift_name, JSON.stringify({ roomId, periId: item.periId, qty: item.qty }), roomId, marker));
+      WHERE changes()=1 AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?11 AND status='cleaning' AND updated_at=?12 AND stay_json IS NULL)`)
+      .bind(eventId, String(item.name), Number(item.qty), user.id, user.displayName, user.role, createdAt, shift.business_date, shift.shift_name, JSON.stringify({ roomId, periId: item.periId, qty: item.qty }), roomId, marker));
+    statements.push(db.prepare(`INSERT OR IGNORE INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator,peri_id)
+      SELECT ?1,'borrow',?2,'酒店',?3,?4,?5,'退房归还',?6,0,0,?7,?8
+      WHERE EXISTS(SELECT 1 FROM inventory_audit_events WHERE event_id=?9)`)
+      .bind(`PB${key}_${index}`, createdAt, `${roomId}房`, String(stay.guestName), String(item.name), Number(item.qty), user.displayName, String(item.periId), eventId));
   });
   const operationLedgerId = ledgerId || `NO_LEDGER_${key}`;
+  const returnEventPlaceholders = returnEventIds.map((_, i) => `?${12 + i}`).join(",") || "SELECT NULL WHERE 0";
+  const returnEventCountParam = 12 + returnEventIds.length;
   statements.push(db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
-    SELECT ?1,?2,'checkout',?3,?4,?5,?6,?7,?8,?9
-    WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?10 AND status='cleaning' AND updated_at=?11 AND stay_json IS NULL)`)
-    .bind(operationId, key, operationLedgerId, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result), roomId, marker));
+    VALUES(?1,?2,CASE WHEN
+      EXISTS(SELECT 1 FROM rooms WHERE room_no=?10 AND status='cleaning' AND updated_at=?11 AND stay_json IS NULL)
+      AND (SELECT COUNT(*) FROM inventory_audit_events WHERE event_id IN (${returnEventPlaceholders}))=?${returnEventCountParam}
+      THEN 'checkout' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9)`)
+    .bind(operationId, key, operationLedgerId, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result),
+      roomId, marker, ...returnEventIds, borrowed.length));
   statements.push(db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at)
     SELECT 'syncVersion',?1,?2 WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?3)
     ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`)
