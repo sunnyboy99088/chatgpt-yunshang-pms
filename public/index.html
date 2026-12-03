@@ -5807,13 +5807,26 @@ async function loadFinanceAuditEvents() {
   } catch (e) { target.textContent = e.message || '读取财务审计记录失败'; }
 }
 
-function approveAuditLedger(id) {
+async function approveAuditLedger(id) {
   if (state.role !== 'admin') return;
   const item = state.ledger.find(l => l.id === id);
-  if (item) {
+  if (!item) return;
+  if (!['pending', 'flagged_refund'].includes(String(item.auditStatus || 'pending'))) return;
+  try {
+    const res = await fetch('/api/finance/audit-approve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ledgerId: id })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || '核准失败');
     item.auditStatus = 'approved';
-    showToast(`已核准 ${item.roomId}房（${item.guestName}）流水`, 'success');
+    if (data.version) __pmsDbVersion = data.version;
+    showToast(data.alreadyApproved ? '该流水已被核准' : `已核准 ${item.roomId}房（${item.guestName}）流水`, 'success');
     renderAll();
+    loadFinanceAuditEvents();
+  } catch (error) {
+    showToast(error.message || '财务流水核准失败', 'error');
   }
 }
 
