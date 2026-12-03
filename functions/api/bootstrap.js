@@ -237,6 +237,8 @@ export async function onRequestGet(context) {
         date: l.biz_date,
         time: l.biz_time,
         shift: l.shift,
+        receiptBizDate: l.receipt_biz_date || l.biz_date,
+        receiptShift: l.receipt_shift || l.shift,
         roomId: l.room_id,
         guestName: l.guest_name,
         idCard: l.id_card,
