@@ -2,14 +2,14 @@
   if (window.__YSPMS_OTA_HOOK__) return;
   window.__YSPMS_OTA_HOOK__ = true;
   const lastRequest = { meituan: null, ctrip: null };
-  const pageIsMeituan = /(^|\\.)meituan\\.com$/i.test(location.hostname);
+  const pageIsMeituan = /(^|\.)meituan\.com$/i.test(location.hostname);
 
   const platformForUrl = (url) => {
     try {
       const u = new URL(url, location.href);
       if (u.hostname === "ebooking.ctrip.com" && u.pathname.includes("/queryOrderList")) return "ctrip";
       if (pageIsMeituan) return "meituan";
-      if (/meituan\\.com$/.test(u.hostname)) return "meituan";
+      if (/meituan\.com$/.test(u.hostname)) return "meituan";
     } catch {}
     return "";
   };
