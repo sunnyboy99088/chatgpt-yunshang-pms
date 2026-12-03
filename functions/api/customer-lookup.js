@@ -44,15 +44,15 @@ export async function onRequestGet(context) {
         source: String(row.source || "")
       };
       if (!record.guestName && !record.idCard && !record.phone) continue;
-      const key = record.idCard || record.phone
-        ? `${record.idCard}|${record.phone}`
-        : record.guestName;
+      const key = record.idCard ? `id:${record.idCard}`
+        : record.phone ? `phone:${record.phone}`
+        : `name:${record.guestName}`;
       const old = merged.get(key);
       if (!old) merged.set(key, { ...record, sources: [record.source] });
       else {
         if (!old.guestName && record.guestName) old.guestName = record.guestName;
         if (!old.idCard && record.idCard) old.idCard = record.idCard;
-        if (!old.phone && record.phone) old.phone = record.phone;
+        if (record.updatedAt > old.updatedAt && record.phone) old.phone = record.phone;
         if (record.source && !old.sources.includes(record.source)) old.sources.push(record.source);
         if (record.updatedAt > old.updatedAt) old.updatedAt = record.updatedAt;
       }
