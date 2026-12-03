@@ -118,8 +118,8 @@ export async function onRequestPost(context) {
       .bind(roomId, createdAt, order.order_no));
   }
   if (ledger) {
-    statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
-      SELECT ?1,?2,?3,?4,?5,?6,?7,'offline',?8,'reserve',?9,?10,?11,?12,?13,'pending',0
+    statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone)
+      SELECT ?1,?2,?3,?4,?5,?6,?7,'offline',?8,'reserve',?9,?10,?11,?12,?13,'pending',0,json_extract((SELECT stay_json FROM rooms WHERE room_no=?5),'$.phone')
       WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?14 AND status='reserved' AND updated_at=?15)
       ${order ? "AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?16 AND reserved_room=?14 AND used=0 AND status=0 AND updated_at=?17)" : ""}`)
       .bind(...(order
