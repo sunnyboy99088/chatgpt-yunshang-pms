@@ -456,11 +456,7 @@ export async function onRequestPost(context) {
         }
       }
 
-      // 外设库存、租赁、报损和维修已迁移到服务端业务 API；不再根据浏览器快照做权限判断。
-      const oldCategories = (dbCatsRes.results || []).map(x => String(x.name));
-      if (user.role === "cashier" && JSON.stringify(st.peripheralCategories || []) !== JSON.stringify(oldCategories)) {
-        return jsonResp({ ok: false, error: "收银员不能修改外设分类设置。" }, 403);
-      }
+      // 外设分类、库存、租赁、报损和维修均由各自服务端 API 管理，不接受快照写入。
       const newChannels = [
         ...(st.offlineChannels || []).map((c, i) => ({ id: String(c.id ?? `offline_${i}`), channel_type: "offline", name: String(c.name ?? ""), enabled: c.enabled ? 1 : 0, sort_order: i })),
         ...(st.otaPlatforms || []).map((c, i) => ({ id: String(c.id ?? `online_${i}`), channel_type: "online", name: String(c.name ?? ""), enabled: c.enabled ? 1 : 0, sort_order: i }))
@@ -513,8 +509,7 @@ export async function onRequestPost(context) {
     }
 
     statements.push(
-      db.prepare("INSERT OR REPLACE INTO system_config (cfg_key, cfg_value, updated_at) VALUES (?1, ?2, ?3)")
-        .bind("currentCashier", JSON.stringify(st.currentCashier || "张悦"), nowStr),
+      // currentCashier 只能由服务端交班接口更新，不能接受浏览器全量快照覆盖。
       db.prepare("INSERT OR REPLACE INTO system_config (cfg_key, cfg_value, updated_at) VALUES (?1, ?2, ?3)")
         .bind("syncVersion", JSON.stringify(newVersion), nowStr)
     );
@@ -537,12 +532,7 @@ export async function onRequestPost(context) {
 
     // OTA 订单池由服务端同步与核销/预订 API 管理，不参与 bootstrap 快照写入。
 
-    (st.peripheralCategories || []).forEach((cat, idx) => {
-      statements.push(
-        db.prepare("INSERT INTO peripheral_categories (name, sort_order) VALUES (?1, ?2) ON CONFLICT(name) DO UPDATE SET sort_order=excluded.sort_order")
-          .bind(cat, idx)
-      );
-    });
+    // 外设分类仅由 /api/peripherals/categories 专用接口修改，避免全量快照绕过审计。
 
     // 财务与库存审计事件只能由对应服务端业务 API 写入；bootstrap 不再代写审计事件。
 
