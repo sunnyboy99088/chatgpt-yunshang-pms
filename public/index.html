@@ -3566,7 +3566,7 @@ function onOnlinePlatformChange() {
   const orders = state.onlineOrders.filter(o => {
     const booked = Math.max(1, Number(o.bookedRooms || 1));
     const redeemed = Math.max(0, Number(o.redeemedRooms ?? 0));
-    return o.platform === plat && Number(o.status || 0) === 0 && redeemed < booked &&
+    return o.platform === plat && Number(o.status || 0) === 0 && !o.used && redeemed < booked &&
       (!o.reservedRoom || o.reservedRoom === currentRoomId);
   });
   const sel = document.getElementById('ciOnlineOrderSelect');
