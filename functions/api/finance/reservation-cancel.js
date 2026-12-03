@@ -54,15 +54,12 @@ export async function onRequestPost(context) {
     statements.push(db.prepare("UPDATE online_orders SET reserved_room='' WHERE order_no=?1 AND reserved_room=?2 AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?2 AND status='free' AND stay_json IS NULL AND updated_at=?3)")
       .bind(String(stay.orderNo),roomId,roomMarker));
   }
-  const orderGate=stay.orderNo
-    ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=? AND reserved_room='')"
-    : "";
-  const gateParams=stay.orderNo?[String(stay.orderNo)]:[];
+  const orderGate=" AND (?5='' OR EXISTS(SELECT 1 FROM online_orders WHERE order_no=?5 AND reserved_room=''))";
   statements.push(db.prepare(`INSERT INTO finance_business_operations
       (operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
       VALUES(?1,?2,CASE WHEN EXISTS(SELECT 1 FROM rooms WHERE room_no=?3 AND status='free' AND stay_json IS NULL AND updated_at=?4)${orderGate}
-        THEN 'reservation_cancel' ELSE NULL END,?5,?3,?6,?7,?8,?9,?10)`)
-      .bind(operationId,key,roomId,roomMarker,...gateParams,ledgerId, user.id,user.displayName,user.role,createdAt,JSON.stringify(result)));
+        THEN 'reservation_cancel' ELSE NULL END,?6,?3,?7,?8,?9,?10,?11)`)
+      .bind(operationId,key,roomId,roomMarker,String(stay.orderNo||""),ledgerId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result)));
   if(needsRefundLedger){
     const desc=`取消预订退还预收房费¥${fee}/押金¥${deposit}`;
     statements.push(db.prepare(`INSERT INTO ledger_records
