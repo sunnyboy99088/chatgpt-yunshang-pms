@@ -2,12 +2,14 @@
   if (window.__YSPMS_OTA_HOOK__) return;
   window.__YSPMS_OTA_HOOK__ = true;
   const lastRequest = { meituan: null, ctrip: null };
+  const pageIsMeituan = /(^|\\.)meituan\\.com$/i.test(location.hostname);
 
   const platformForUrl = (url) => {
     try {
       const u = new URL(url, location.href);
       if (u.hostname === "ebooking.ctrip.com" && u.pathname.includes("/queryOrderList")) return "ctrip";
-      if (/meituan\.com$/.test(u.hostname)) return "meituan";
+      if (pageIsMeituan) return "meituan";
+      if (/meituan\\.com$/.test(u.hostname)) return "meituan";
     } catch {}
     return "";
   };
@@ -50,10 +52,22 @@
       const list = Array.isArray(data?.orderList) ? data.orderList : Array.isArray(data?.data?.orderList) ? data.data.orderList : null;
       if (list) return { platform, orders: sanitize(platform, list), total: Number(data?.total ?? data?.data?.total ?? 0) };
     } else {
-      const list = Array.isArray(data?.data?.results) ? data.data.results
-        : Array.isArray(data?.results) ? data.results
-        : Array.isArray(data?.data?.data?.results) ? data.data.data.results : null;
-      if (list) return { platform, orders: sanitize(platform, list), total: Number(data?.data?.total ?? data?.total ?? 0) };
+      const looksLikeOrder = value => value && typeof value === "object" &&
+        (value.orderId != null || value.orderNo != null) &&
+        (value.checkInDateString != null || value.checkOutDateString != null || value.roomName != null);
+      const findList = (value, depth = 0) => {
+        if (!value || typeof value !== "object" || depth > 6) return null;
+        if (Array.isArray(value)) return value.length && value.some(looksLikeOrder) ? value : null;
+        for (const key of ["results", "orderList", "list", "records", "items", "data", "result"]) {
+          if (Object.prototype.hasOwnProperty.call(value, key)) {
+            const found = findList(value[key], depth + 1);
+            if (found) return found;
+          }
+        }
+        return null;
+      };
+      const list = findList(data);
+      if (list) return { platform, orders: sanitize(platform, list), total: Number(data?.data?.total ?? data?.total ?? data?.totalCount ?? list.length) };
     }
     return null;
   };
