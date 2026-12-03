@@ -36,15 +36,31 @@ export async function onRequestPost(context){
     const others=await db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin' AND enabled=1 AND id<>?1").bind(id).first();
     if(Number(others?.n||0)===0)return fail("不能将最后一名启用中的超级管理员降级",409);
    }
-   if(pwd){const salt=generateRandomHex(16),hash=await hashPassword(pwd,salt);await db.prepare("UPDATE users SET display_name=?1,role=?2,password_salt=?3,password_hash=?4 WHERE id=?5").bind(displayName,role,salt,hash,id).run();await db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id).run();}
-   else await db.prepare("UPDATE users SET display_name=?1,role=?2 WHERE id=?3").bind(displayName,role,id).run();return jsonResp({ok:true});
+   if(pwd){
+    const salt=generateRandomHex(16),hash=await hashPassword(pwd,salt);
+    await db.batch([
+     db.prepare("UPDATE users SET display_name=?1,role=?2,password_salt=?3,password_hash=?4 WHERE id=?5").bind(displayName,role,salt,hash,id),
+     db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id)
+    ]);
+   }else{
+    await db.prepare("UPDATE users SET display_name=?1,role=?2 WHERE id=?3").bind(displayName,role,id).run();
+   }
+   return jsonResp({ok:true});
   }
   if(action==="toggle"||action==="delete"){
    const id=String(b.id||"");if(!id)return fail("缺少员工账号ID");
    const other=await db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin' AND enabled=1 AND id<>?1").bind(id).first();
    const target=await db.prepare("SELECT role,enabled FROM users WHERE id=?1").bind(id).first();if(!target)return fail("员工账号不存在",404);
    if(target.role==="admin"&&Number(other?.n||0)===0)return fail("不能停用或删除最后一名启用中的超级管理员",409);
-   if(action==="toggle"){const enabled=b.enabled?1:0;await db.prepare("UPDATE users SET enabled=?1 WHERE id=?2").bind(enabled,id).run();if(!enabled)await db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id).run();return jsonResp({ok:true});}
+   if(action==="toggle"){
+    const enabled=b.enabled?1:0;
+    if(!enabled)await db.batch([
+     db.prepare("UPDATE users SET enabled=?1 WHERE id=?2").bind(enabled,id),
+     db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id)
+    ]);
+    else await db.prepare("UPDATE users SET enabled=1 WHERE id=?1").bind(id).run();
+    return jsonResp({ok:true});
+   }
    await db.batch([db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id),db.prepare("DELETE FROM users WHERE id=?1").bind(id)]);return jsonResp({ok:true});
   }
   return fail("未知操作类型");
