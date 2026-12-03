@@ -28,7 +28,18 @@ export async function onRequestPost(context) {
   const action = clean(body?.action, 20);
   const db = context.env.DB;
 
+  let syncLockToken = "";
   try {
+    syncLockToken = crypto.randomUUID();
+    const lockNow = Date.now();
+    await db.prepare(`INSERT INTO sync_lock(id,lock_token,expires_at) VALUES(1,?1,?2)
+      ON CONFLICT(id) DO UPDATE SET lock_token=excluded.lock_token,expires_at=excluded.expires_at
+      WHERE sync_lock.expires_at < ?3`).bind(syncLockToken, lockNow + 120000, lockNow).run();
+    const lockRow = await db.prepare("SELECT lock_token FROM sync_lock WHERE id=1").first();
+    if (!lockRow || lockRow.lock_token !== syncLockToken) {
+      syncLockToken = "";
+      return fail("另一台电脑正在保存设置，请稍候重试", 409);
+    }
     const shift = await getActiveShift(db, user);
     if (!shift) return fail("系统正在自动计算当前班次，请刷新后重试", 409);
     const now = beijingNow();
@@ -95,5 +106,9 @@ export async function onRequestPost(context) {
   } catch (error) {
     console.error("peripheral categories api error", error);
     return fail("外设分类操作失败，请刷新后重试", 500);
+  } finally {
+    if (syncLockToken) {
+      await db.prepare("UPDATE sync_lock SET lock_token='',expires_at=0 WHERE id=1 AND lock_token=?1").bind(syncLockToken).run().catch(() => {});
+    }
   }
 }
