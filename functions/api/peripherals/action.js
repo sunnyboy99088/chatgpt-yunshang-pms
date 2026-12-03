@@ -112,7 +112,28 @@ export async function onRequestPost(c){
    return jsonResp({ok:true,remainingQty:num(cf.qty)-n});
   }
   if(action==="stock_adjust"){
-   if(!p)return fail("外设不存在",404);const dir=b.direction==="add"?"add":"sub",reason=txt(b.reason,300);if(!reason||!Number.isInteger(qty)||qty<1)return fail("调整数量和原因不能为空");const q=dir==="add"?"UPDATE peripherals SET total=total+?1,available=available+?1,updated_at=?2 WHERE id=?3":"UPDATE peripherals SET total=total-?1,available=available-?1,updated_at=?2 WHERE id=?3 AND total>=?1 AND available>=?1";const up=await db.prepare(q).bind(qty,at,id).run();if(up.meta.changes!==1)return fail("减库不能影响在借、维修或报损设备",409);const total=num(p.total)+(dir==="add"?qty:-qty);try{await db.batch([log(p.name,`${dir==="add"?"补库":"减库"}（${reason}）`,dir==="add"?qty:-qty,total),audit(action,p.name,dir==="add"?qty:-qty,{reason,total})]);}catch(err){const rollback=dir==="add"?"UPDATE peripherals SET total=total-?1,available=available-?1 WHERE id=?2":"UPDATE peripherals SET total=total+?1,available=available+?1 WHERE id=?2";await db.prepare(rollback).bind(qty,id).run().catch(()=>{});throw err;}return jsonResp({ok:true,peripheral:{id,total,available:num(p.available)+(dir==="add"?qty:-qty)}});
+   if(!p)return fail("外设不存在",404);
+   const dir=b.direction==="add"?"add":"sub",reason=txt(b.reason,300);
+   if(!reason||!Number.isInteger(qty)||qty<1)return fail("调整数量和原因不能为空");
+   if(dir==="sub"&&(num(p.total)<qty||num(p.available)<qty))return fail("减库不能影响在借、维修或报损设备",409);
+   const delta=dir==="add"?qty:-qty,total=num(p.total)+delta,available=num(p.available)+delta;
+   const q=dir==="add"
+    ?"UPDATE peripherals SET total=total+?1,available=available+?1,updated_at=?2 WHERE id=?3"
+    :"UPDATE peripherals SET total=total-?1,available=available-?1,updated_at=?2 WHERE id=?3 AND total>=?1 AND available>=?1";
+   const statements=[
+    db.prepare(q).bind(qty,at,id),
+    log(p.name,`${dir==="add"?"补库":"减库"}（${reason}）`,delta,total),
+    db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json)
+     SELECT ?1,CASE WHEN EXISTS(SELECT 1 FROM peripherals WHERE id=?2 AND total=?3 AND available=?4)
+      THEN ?5 ELSE NULL END,?6,?7,?8,?9,?10,?11,?12,?13,?14`)
+     .bind(eventId,id,total,available,action,p.name,delta,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify({reason,total,available}))
+   ];
+   try{
+    await db.batch(statements);
+    const saved=await db.prepare("SELECT event_id FROM inventory_audit_events WHERE event_id=?1").bind(eventId).first();
+    if(!saved)return fail("库存状态已变化，调整未完成，请刷新后重试",409);
+    return jsonResp({ok:true,peripheral:{id,total,available}});
+   }catch(err){console.error("外设库存调整事务失败",err);return fail("库存调整未完成，库存与流水均已回滚，请刷新后重试",409);}
   }
   if(action==="send_repair"){
    if(!manager)return fail("仅主管及超级管理员可送修",403);if(!p||!Number.isInteger(qty)||qty<1)return fail("外设或数量无效");const fault=txt(b.fault,500),contact=txt(b.contact,200),address=txt(b.address,300);if(!fault||!contact||!address)return fail("送修资料不完整");const s=await db.prepare("UPDATE peripherals SET available=available-?1,repair=repair+?1 WHERE id=?2 AND available>=?1").bind(qty,id).run();if(s.meta.changes!==1)return fail("可借库存不足",409);const iid=`PI${crypto.randomUUID().replace(/-/g,"")}`;try{await db.batch([db.prepare(`INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,fault,contact,address,status,created_time,operator) VALUES(?1,'repair',?2,?3,?4,?5,?6,?7,'pending',?8,?9)`).bind(iid,id,p.name,qty,fault,contact,address,at,u.displayName),log(p.name,`送返厂维修（${fault}）`,0,p.total),audit(action,p.name,qty,{incidentId:iid})]);}catch(err){await db.prepare("UPDATE peripherals SET available=available+?1,repair=MAX(0,repair-?1) WHERE id=?2").bind(qty,id).run().catch(()=>{});throw err;}return jsonResp({ok:true,incidentId:iid});
