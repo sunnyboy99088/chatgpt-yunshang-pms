@@ -19,3 +19,8 @@ WHERE receipt_shift IS NULL OR receipt_shift = '';
 UPDATE ledger_records
 SET admin_adjustment_token = ''
 WHERE admin_adjustment_token IS NULL;
+
+-- 交班快照独立保存本班押金净额与交班时仍在住的押金留存余额。
+-- 这两项只记录代管责任，不作为营业收入或线下实收。
+ALTER TABLE shift_handover_records ADD COLUMN deposit_net REAL NOT NULL DEFAULT 0;
+ALTER TABLE shift_handover_records ADD COLUMN deposit_held_balance REAL NOT NULL DEFAULT 0;
