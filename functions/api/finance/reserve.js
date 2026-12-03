@@ -76,7 +76,7 @@ export async function onRequestPost(context) {
     const orderNo = String(body?.orderNo || "").trim().slice(0, 100);
     if (!orderNo) return fail("请选择线上订单");
     order = await db.prepare("SELECT * FROM online_orders WHERE order_no=?1").bind(orderNo).first();
-    if (!order || Number(order.used) !== 0 || (String(order.reserved_room || "") && String(order.reserved_room) !== roomId)) return fail("线上订单不存在、已核销或已被其他房间预订", 409);
+    if (!order || Number(order.used) !== 0 || Number(order.status) !== 0 || (String(order.reserved_room || "") && String(order.reserved_room) !== roomId)) return fail("线上订单不存在、已取消、已核销或已被其他房间预订", 409);
     const platform = String(body?.platform || "").trim();
     if (platform && platform !== String(order.platform)) return fail("线上平台与订单不一致", 409);
     guestName = String(order.guest_name || guestNameInput).trim();
@@ -115,7 +115,7 @@ export async function onRequestPost(context) {
   let orderClaimed = false;
   try {
     if (order) {
-      const reserved = await db.prepare("UPDATE online_orders SET reserved_room=?1,updated_at=?2 WHERE order_no=?3 AND used=0 AND (reserved_room='' OR reserved_room=?1)")
+      const reserved = await db.prepare("UPDATE online_orders SET reserved_room=?1,updated_at=?2 WHERE order_no=?3 AND used=0 AND status=0 AND (reserved_room='' OR reserved_room=?1)")
         .bind(roomId, createdAt, order.order_no).run();
       if (Number(reserved?.meta?.changes || 0) !== 1) throw new Error("线上订单已被其他房间预订");
       orderClaimed = true;
