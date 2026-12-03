@@ -42,9 +42,13 @@ export async function onRequestPost(context) {
           .bind(clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),now,room.id).run();
       } else {
         const newNo=clean(body.newRoomNo,40)||roomNo, type=clean(body.type,80)||room.type;
-        const dayPrice = body.dayPrice === undefined || body.dayPrice === null || body.dayPrice === "" ? Number(room.today_day_price) : Number(body.dayPrice);
-        const hourPrice = body.hourPrice === undefined || body.hourPrice === null || body.hourPrice === "" ? Number(room.today_hour_price) : Number(body.hourPrice);
-        if (!Number.isFinite(dayPrice) || dayPrice < 0 || dayPrice > 100000 || !Number.isFinite(hourPrice) || hourPrice < 0 || hourPrice > 100000) return fail("房间日价和钟点价必须在0至100000元之间");
+        const hasDayPrice = body.dayPrice !== undefined && body.dayPrice !== null && body.dayPrice !== "";
+        const hasHourPrice = body.hourPrice !== undefined && body.hourPrice !== null && body.hourPrice !== "";
+        const dayPrice = hasDayPrice ? Number(body.dayPrice) : Number(room.today_day_price);
+        const defaultDayPrice = hasDayPrice ? dayPrice : Number(room.default_day_price);
+        const hourPrice = hasHourPrice ? Number(body.hourPrice) : Number(room.today_hour_price);
+        const defaultHourPrice = hasHourPrice ? hourPrice : Number(room.default_hour_price);
+        if (![dayPrice, defaultDayPrice, hourPrice, defaultHourPrice].every(v => Number.isFinite(v) && v >= 0 && v <= 100000)) return fail("房间日价和钟点价必须在0至100000元之间");
         if (newNo!==roomNo) {
           const dup=await db.prepare("SELECT 1 FROM rooms WHERE room_no=?1 AND id<>?2").bind(newNo,room.id).first();
           if(dup) return fail("新房号已存在",409);
@@ -52,7 +56,7 @@ export async function onRequestPost(context) {
         await db.batch([
           db.prepare(`UPDATE rooms SET room_no=?1,type=?2,pc_cpu=?3,pc_gpu=?4,pc_monitor=?5,pc_ram=?6,
             today_day_price=?7,default_day_price=?8,today_hour_price=?9,default_hour_price=?10,updated_at=?11 WHERE id=?12`)
-            .bind(newNo,type,clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),dayPrice,dayPrice,hourPrice,hourPrice,now,room.id),
+            .bind(newNo,type,clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),dayPrice,defaultDayPrice,hourPrice,defaultHourPrice,now,room.id),
           ...(newNo!==roomNo ? [
             db.prepare("UPDATE online_orders SET reserved_room=?1 WHERE reserved_room=?2").bind(newNo,roomNo)
           ] : [])
