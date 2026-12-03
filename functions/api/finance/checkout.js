@@ -18,8 +18,9 @@ export async function onRequestPost(context) {
   const key = String(body?.idempotencyKey || "").trim();
   if (!roomId || !/^[A-Za-z0-9_-]{12,100}$/.test(key)) return fail("房间编号或幂等请求编号无效");
   const db = context.env.DB;
-  const prior = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
-  if (prior) { let x = {}; try { x = JSON.parse(prior.result_json || "{}"); } catch {} return jsonResp({ ok: true, replay: true, ...x }); }
+  const prior = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+  if (prior) {
+    if (prior.operation_type !== 'checkout') return fail("幂等请求编号已被其他业务使用，请刷新后重试",409); let x = {}; try { x = JSON.parse(prior.result_json || "{}"); } catch {} return jsonResp({ ok: true, replay: true, ...x }); }
 
   const [room, shift] = await Promise.all([
     db.prepare("SELECT * FROM rooms WHERE room_no=?1").bind(roomId).first(),
@@ -97,7 +98,7 @@ export async function onRequestPost(context) {
     .bind(operationId, key, operationLedgerId, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result), roomId, marker));
   try {
     await db.batch(statements);
-    const committed = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+    const committed = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
     if (!committed) {
       await db.prepare("UPDATE rooms SET status='occupied',stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='cleaning' AND updated_at=?4 AND stay_json IS NULL")
         .bind(room.stay_json, createdAt, roomId, marker).run().catch(e => console.error("退房条件失败回滚异常", e));
@@ -108,7 +109,7 @@ export async function onRequestPost(context) {
   } catch (err) {
     await db.prepare("UPDATE rooms SET status='occupied',stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='cleaning' AND updated_at=?4 AND stay_json IS NULL")
       .bind(room.stay_json, createdAt, roomId, marker).run().catch(e => console.error("退房失败回滚异常", e));
-    const replay = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(() => null);
+    const replay = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(() => null);
     if (replay) { let x = {}; try { x = JSON.parse(replay.result_json || "{}"); } catch {} return jsonResp({ ok: true, replay: true, ...x }); }
     console.error("服务端退房结算失败", err);
     return fail("退房结算未完成，请刷新房态确认后重试", 409);
