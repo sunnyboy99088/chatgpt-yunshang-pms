@@ -18,7 +18,7 @@ async function listTargets(db,user){
 async function recalcClosedShift(db,bizDate,shiftName){
   const handover=await db.prepare("SELECT actual_by_channel_json FROM shift_handover_records WHERE biz_date=?1 AND shift_name=?2").bind(bizDate,shiftName).first();
   if(!handover)return;
-  const rows=await db.prepare("SELECT channel,SUM(fee+deposit) AS total FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline' GROUP BY channel").bind(bizDate,shiftName).all();
+  const rows=await db.prepare("SELECT channel,SUM(fee) AS total FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline' AND fee<>0 GROUP BY channel").bind(bizDate,shiftName).all();
   const pms={};(rows.results||[]).forEach(r=>pms[String(r.channel||'未指定')]=money(r.total||0));
   const actual=parseJson(handover.actual_by_channel_json);
   const names=new Set([...Object.keys(pms),...Object.keys(actual)]);
