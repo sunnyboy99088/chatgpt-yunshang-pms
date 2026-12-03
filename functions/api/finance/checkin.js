@@ -143,7 +143,7 @@ export async function onRequestPost(context) {
   ];
 
   if(order){
-    statements.push(db.prepare("UPDATE online_orders SET used=1,used_room=?1 WHERE order_no=?2 AND used=0 AND status=0 AND (reserved_room='' OR reserved_room=?1) AND ${roomGate}")
+    statements.push(db.prepare(`UPDATE online_orders SET used=1,used_room=?1 WHERE order_no=?2 AND used=0 AND status=0 AND (reserved_room='' OR reserved_room=?1) AND ${roomGate}`)
       .bind(orderRoom,order.order_no,...roomGateValues));
   }
 
