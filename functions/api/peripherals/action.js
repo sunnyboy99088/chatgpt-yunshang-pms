@@ -2,7 +2,8 @@ import { jsonResp, getAuthenticatedUser } from "../../_auth.js";
 import { getActiveShift } from "../../_shift.js";
 const fail=(error,status=400)=>jsonResp({ok:false,error},status);
 const txt=(v,n=300)=>String(v??"").trim().slice(0,n), num=v=>Math.trunc(Number(v));
-function rentalShift(rentTime){const [date,time="00:00:00"]=String(rentTime||"").split(" ");const hour=Number(time.slice(0,2));if(hour>=21)return {date,shift:"夜班"};if(hour<9){const d=new Date(date+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-1);return {date:d.toISOString().slice(0,10),shift:"夜班"};}return {date,shift:"白班"};}\nfunction nowCN(){const p=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const x=Object.fromEntries(p.map(a=>[a.type,a.value]));return {date:`${x.year}-${x.month}-${x.day}`,time:`${x.hour}:${x.minute}:${x.second}`};}
+function rentalShift(rentTime){const [date,time="00:00:00"]=String(rentTime||"").split(" ");const hour=Number(time.slice(0,2));if(hour>=21)return {date,shift:"夜班"};if(hour<9){const d=new Date(date+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-1);return {date:d.toISOString().slice(0,10),shift:"夜班"};}return {date,shift:"白班"};}
+function nowCN(){const p=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const x=Object.fromEntries(p.map(a=>[a.type,a.value]));return {date:`${x.year}-${x.month}-${x.day}`,time:`${x.hour}:${x.minute}:${x.second}`};}
 export async function onRequestPost(c){
  const u=await getAuthenticatedUser(c);if(!u)return fail("未登录或登录已过期",401);
  let b;try{b=await c.request.json();}catch{return fail("请求格式错误");}
