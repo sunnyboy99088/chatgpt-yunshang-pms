@@ -1,0 +1,138 @@
+import { jsonResp, getAuthenticatedUser } from "../../_auth.js";
+import { getActiveShift } from "../../_shift.js";
+const fail=(error,status=400)=>jsonResp({ok:false,error},status);
+const txt=(v,n=300)=>String(v??"").trim().slice(0,n), num=v=>Math.trunc(Number(v));
+function nowCN(){const p=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const x=Object.fromEntries(p.map(a=>[a.type,a.value]));return {date:`${x.year}-${x.month}-${x.day}`,time:`${x.hour}:${x.minute}:${x.second}`};}
+export async function onRequestPost(c){
+ const u=await getAuthenticatedUser(c);if(!u)return fail("未登录或登录已过期",401);
+ let b;try{b=await c.request.json();}catch{return fail("请求格式错误");}
+ const db=c.env.DB,action=txt(b.action,40),key=txt(b.idempotencyKey,100);
+ if(!/^[A-Za-z0-9_-]{12,100}$/.test(key))return fail("幂等请求编号无效");
+ const eventId=`inventory:${key}`,old=await db.prepare("SELECT payload_json FROM inventory_audit_events WHERE event_id=?1").bind(eventId).first();
+ if(old){let x={};try{x=JSON.parse(old.payload_json||"{}");}catch{}return jsonResp({ok:true,replay:true,...x});}
+ const shift=await getActiveShift(db, u);if(!shift)return fail("系统正在自动计算当前班次，请刷新后重试",409);
+ const t=nowCN(),at=`${t.date} ${t.time}`,id=txt(b.periId,100),qty=num(b.qty),admin=u.role==="admin",manager=admin||u.role==="director";
+ if(["stock_adjust","delete_peripheral"].includes(action)&&!manager)return fail("仅主管及超级管理员可执行该操作",403);
+ if(["send_repair","damage_repair","damage_to_repair"].includes(action)&&!manager)return fail("仅主管及超级管理员可执行该操作",403);
+ const p=await db.prepare("SELECT * FROM peripherals WHERE id=?1").bind(id).first();
+ const audit=(kind,name,n,payload)=>db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)`).bind(eventId,kind,name||"",n||0,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify(payload));
+ const log=(name,act,n,total,target="",no="",guest="",amount=0)=>{const text=String(act||"");const isBorrow=/借出|入住借出|归还|报损/.test(text);return db.prepare(`INSERT INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator,peri_id,peri_img_snapshot) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,COALESCE((SELECT id FROM peripherals WHERE name=?7 ORDER BY updated_at DESC LIMIT 1),''),COALESCE((SELECT img_data FROM peripherals WHERE name=?7 ORDER BY updated_at DESC LIMIT 1),''))`).bind(`PL${crypto.randomUUID().replace(/-/g,"")}`,isBorrow?"borrow":"stock",at,target,no,guest,name,text,n,total,Number(amount)||0,u.displayName);};
+ try{
+  if(action==="room_borrow"||action==="room_return"||action==="room_damage"){
+   const roomId=txt(b.roomId,80),r=await db.prepare("SELECT id,status,stay_json FROM rooms WHERE room_no=?1").bind(roomId).first();if(!r||r.status!=="occupied"||!r.stay_json)return fail("房间当前没有有效入住记录",409);if(!p)return fail("外设不存在",404);
+   let stay;try{stay=JSON.parse(r.stay_json);}catch{return fail("入住资料异常",409);}const arr=Array.isArray(stay.peripherals)?stay.peripherals:[],ix=arr.findIndex(x=>String(x.periId)===id);let damageId="";
+   if(!Number.isInteger(qty)||qty<1||qty>50)return fail("数量无效");
+   if(action==="room_borrow"){
+    if(!p.active)return fail("外设已下架");const s=await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND active=1 AND available>=?1").bind(qty,id).run();if(s.meta.changes!==1)return fail("可借库存不足",409);
+    if(ix>=0)arr[ix].qty=num(arr[ix].qty)+qty;else arr.push({periId:id,name:p.name,qty,time:at});
+   }else{
+    if(ix<0||qty>num(arr[ix].qty))return fail("房间在借数量不足",409);
+    if(action==="room_return")await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(qty,id).run();
+    else{const fault=txt(b.fault,500);if(!fault)return fail("报损必须填写故障说明");damageId=`PI${crypto.randomUUID().replace(/-/g,"")}`;await db.prepare(`INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,source_label,guest_name,fault,status,created_time,operator) VALUES(?1,'damage',?2,?3,?4,?5,?6,?7,'pending',?8,?9)`).bind(damageId,id,p.name,qty,`酒店 ${roomId}房`,txt(stay.guestName),fault,at,u.displayName).run();}
+    arr[ix].qty-=qty;if(arr[ix].qty<=0)arr.splice(ix,1);
+   }
+   stay.peripherals=arr;const marker=`peripheral:${key}`,up=await db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4").bind(JSON.stringify(stay),marker,roomId,r.stay_json).run();
+   if(up.meta.changes!==1){if(action==="room_borrow")await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(qty,id).run();if(action==="room_return")await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND available>=?1").bind(qty,id).run();if(damageId)await db.prepare("DELETE FROM peripheral_incidents WHERE id=?1").bind(damageId).run();return fail("房间状态已变化，请刷新后重试",409);}
+   const act=action==="room_borrow"?"借出":action==="room_return"?"归还":`损坏报损：${txt(b.fault,500)}`;
+   try{const ops=[];if(action==="room_damage")ops.push(db.prepare("UPDATE peripherals SET damaged=damaged+?1 WHERE id=?2").bind(qty,id));ops.push(log(p.name,act,qty,p.total,"酒店",`${roomId}房`,txt(stay.guestName)),audit(action,p.name,qty,{roomId,guestName:stay.guestName}));await db.batch(ops);}catch(err){await db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND updated_at=?4").bind(r.stay_json,at,roomId,marker).run().catch(()=>{});if(action==="room_borrow")await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(qty,id).run().catch(()=>{});if(action==="room_return")await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND available>=?1").bind(qty,id).run().catch(()=>{});if(action==="room_damage")await db.prepare("UPDATE peripherals SET damaged=MAX(0,damaged-?1) WHERE id=?2").bind(qty,id).run().catch(()=>{});if(damageId)await db.prepare("DELETE FROM peripheral_incidents WHERE id=?1").bind(damageId).run().catch(()=>{});throw err;}return jsonResp({ok:true,action,room:{id:roomId,stay}});
+  }
+  if(action==="cafe_borrow"){
+   if(b.bulk===true&&!manager)return fail("网吧外设批量租借仅主管及超级管理员可办理",403);
+   const guest=txt(b.guestName,100),machine=txt(b.machineNo,50),card=txt(b.idCard,30),phone=txt(b.phone,30),channel=txt(b.channel,80),rent=Number(b.rentFee),deposit=Number(b.deposit||0);
+   if(!p||!p.active||!guest||!machine||!card||!phone||!channel||!Number.isInteger(qty)||qty<1||qty>50||!Number.isFinite(rent)||rent<0||rent>Number(p.rent_fee||0)*qty||!Number.isFinite(deposit)||deposit<0)return fail("网吧租借资料无效");
+   const s=await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND active=1 AND available>=?1").bind(qty,id).run();if(s.meta.changes!==1)return fail("可借库存不足",409);
+   const rentalId=`CF${crypto.randomUUID().replace(/-/g,"")}`;try{await db.batch([db.prepare(`INSERT INTO cafe_rentals(id,guest_name,id_card,phone,machine_no,peri_id,peri_name,qty,rent_fee,deposit,channel,rent_time,operator) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`).bind(rentalId,guest,card,phone,machine,id,p.name,qty,Math.round(rent*100)/100,Math.round(deposit*100)/100,channel,at,u.displayName),log(p.name,"借出",qty,p.total,"网吧",`${machine}机`,guest,rent),audit(action,p.name,qty,{rentalId,guest,machine,rent,deposit})]);}catch(err){await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(qty,id).run().catch(()=>{});throw err;}return jsonResp({ok:true,rental:{id:rentalId,guestName:guest,idCard:card,phone,machineNo:machine,periId:id,periName:p.name,qty,rentFee:rent,deposit,channel,rentTime:at,operator:u.displayName}});
+  }
+  if(action==="cafe_return"||action==="cafe_damage"){
+   if(!manager)return fail("网吧外设归还及报损仅主管及超级管理员可办理",403);
+   const rid=txt(b.rentalId,100),cf=await db.prepare("SELECT * FROM cafe_rentals WHERE id=?1").bind(rid).first();if(!cf)return fail("网吧租赁记录不存在",404);const n=qty||num(cf.qty);if(!Number.isInteger(n)||n<1||n>num(cf.qty))return fail("归还数量无效");
+   const fault=action==="cafe_damage"?txt(b.fault,500):"";if(action==="cafe_damage"&&!fault)return fail("报损必须填写故障说明");
+   const claim=n===num(cf.qty)?await db.prepare("DELETE FROM cafe_rentals WHERE id=?1 AND qty=?2").bind(rid,cf.qty).run():await db.prepare("UPDATE cafe_rentals SET qty=qty-?1 WHERE id=?2 AND qty=?3").bind(n,rid,cf.qty).run();
+   if(Number(claim?.meta?.changes||0)!==1)return fail("该租赁记录已被其他操作更新，请刷新后重试",409);
+   let incidentId="";
+   try{
+    if(action==="cafe_return")await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(n,cf.peri_id).run();
+    else{incidentId=`PI${crypto.randomUUID().replace(/-/g,"")}`;await db.prepare("UPDATE peripherals SET damaged=damaged+?1 WHERE id=?2").bind(n,cf.peri_id).run();await db.prepare(`INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,source_label,guest_name,fault,status,created_time,operator) VALUES(?1,'damage',?2,?3,?4,?5,?6,?7,'pending',?8,?9)`).bind(incidentId,cf.peri_id,cf.peri_name,n,`网吧 ${cf.machine_no}机`,cf.guest_name,fault,at,u.displayName).run();}
+    await db.batch([log(cf.peri_name,action==="cafe_return"?"归还":`损坏报损：${fault}`,n,0,"网吧",`${cf.machine_no}机`,cf.guest_name),audit(action,cf.peri_name,n,{rentalId:rid,incidentId})]);
+   }catch(err){
+    if(action==="cafe_return")await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND available>=?1").bind(n,cf.peri_id).run().catch(()=>{});
+    if(incidentId){await db.prepare("DELETE FROM peripheral_incidents WHERE id=?1").bind(incidentId).run().catch(()=>{});await db.prepare("UPDATE peripherals SET damaged=MAX(0,damaged-?1) WHERE id=?2").bind(n,cf.peri_id).run().catch(()=>{});}
+    if(n===num(cf.qty))await db.prepare(`INSERT OR IGNORE INTO cafe_rentals(id,guest_name,id_card,phone,machine_no,peri_id,peri_name,qty,rent_fee,deposit,channel,rent_time,operator) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`).bind(cf.id,cf.guest_name,cf.id_card,cf.phone,cf.machine_no,cf.peri_id,cf.peri_name,cf.qty,cf.rent_fee,cf.deposit,cf.channel,cf.rent_time,cf.operator).run().catch(()=>{});
+    else await db.prepare("UPDATE cafe_rentals SET qty=?1 WHERE id=?2").bind(cf.qty,rid).run().catch(()=>{});
+    throw err;
+   }
+   return jsonResp({ok:true,remainingQty:num(cf.qty)-n});
+  }
+  if(action==="stock_adjust"){
+   if(!p)return fail("外设不存在",404);const dir=b.direction==="add"?"add":"sub",reason=txt(b.reason,300);if(!reason||!Number.isInteger(qty)||qty<1)return fail("调整数量和原因不能为空");const q=dir==="add"?"UPDATE peripherals SET total=total+?1,available=available+?1,updated_at=?2 WHERE id=?3":"UPDATE peripherals SET total=total-?1,available=available-?1,updated_at=?2 WHERE id=?3 AND total>=?1 AND available>=?1";const up=await db.prepare(q).bind(qty,at,id).run();if(up.meta.changes!==1)return fail("减库不能影响在借、维修或报损设备",409);const total=num(p.total)+(dir==="add"?qty:-qty);try{await db.batch([log(p.name,`${dir==="add"?"补库":"减库"}（${reason}）`,dir==="add"?qty:-qty,total),audit(action,p.name,dir==="add"?qty:-qty,{reason,total})]);}catch(err){const rollback=dir==="add"?"UPDATE peripherals SET total=total-?1,available=available-?1 WHERE id=?2":"UPDATE peripherals SET total=total+?1,available=available+?1 WHERE id=?2";await db.prepare(rollback).bind(qty,id).run().catch(()=>{});throw err;}return jsonResp({ok:true,peripheral:{id,total,available:num(p.available)+(dir==="add"?qty:-qty)}});
+  }
+  if(action==="send_repair"){
+   if(!manager)return fail("仅主管及超级管理员可送修",403);if(!p||!Number.isInteger(qty)||qty<1)return fail("外设或数量无效");const fault=txt(b.fault,500),contact=txt(b.contact,200),address=txt(b.address,300);if(!fault||!contact||!address)return fail("送修资料不完整");const s=await db.prepare("UPDATE peripherals SET available=available-?1,repair=repair+?1 WHERE id=?2 AND available>=?1").bind(qty,id).run();if(s.meta.changes!==1)return fail("可借库存不足",409);const iid=`PI${crypto.randomUUID().replace(/-/g,"")}`;try{await db.batch([db.prepare(`INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,fault,contact,address,status,created_time,operator) VALUES(?1,'repair',?2,?3,?4,?5,?6,?7,'pending',?8,?9)`).bind(iid,id,p.name,qty,fault,contact,address,at,u.displayName),log(p.name,`送返厂维修（${fault}）`,0,p.total),audit(action,p.name,qty,{incidentId:iid})]);}catch(err){await db.prepare("UPDATE peripherals SET available=available+?1,repair=MAX(0,repair-?1) WHERE id=?2").bind(qty,id).run().catch(()=>{});throw err;}return jsonResp({ok:true,incidentId:iid});
+  }
+  if(["damage_repair","damage_to_repair","finish_repair"].includes(action)){
+   if(action!=="finish_repair"&&!manager)return fail("仅主管及超级管理员可处理维修",403);
+   const iid=txt(b.incidentId,100),inc=await db.prepare("SELECT * FROM peripheral_incidents WHERE id=?1 AND status IN ('pending','repairing')").bind(iid).first();
+   if(!inc)return fail("记录不存在或已处理",404);
+   const pp=await db.prepare("SELECT * FROM peripherals WHERE id=?1").bind(inc.peri_id).first();if(!pp)return fail("外设不存在",404);
+   if(action==="damage_to_repair"){
+    if(inc.incident_type!=="damage")return fail("只有报损记录可以转入返厂维修",409);
+    const fault=txt(b.fault||inc.fault,500),contact=txt(b.contact,200),address=txt(b.address,300);if(!fault||!contact||!address)return fail("返厂资料不完整");
+    const claim=await db.prepare("UPDATE peripheral_incidents SET status='transferring',handle_note=?1 WHERE id=?2 AND incident_type='damage' AND status='pending'").bind(fault,iid).run();if(Number(claim?.meta?.changes||0)!==1)return fail("报损记录已被其他操作处理",409);
+    const stock=await db.prepare("UPDATE peripherals SET repair=repair+?1,damaged=damaged-?1,updated_at=?2 WHERE id=?3 AND damaged>=?1").bind(num(inc.qty),at,inc.peri_id).run();
+    if(Number(stock?.meta?.changes||0)!==1){await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='transferring'").bind(iid).run().catch(()=>{});return fail("待处理报损库存不足，已阻止转返厂，请先核对库存",409);}
+    const newId=`PI${crypto.randomUUID().replace(/-/g,"")}`;
+    try{await db.batch([db.prepare("UPDATE peripheral_incidents SET status='transferred' WHERE id=?1 AND status='transferring'").bind(iid),db.prepare(`INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,fault,contact,address,status,created_time,operator) VALUES(?1,'repair',?2,?3,?4,?5,?6,?7,'pending',?8,?9)`).bind(newId,inc.peri_id,inc.peri_name,inc.qty,fault,contact,address,at,u.displayName),log(pp.name,`报损转返厂维修（${inc.peri_name}）`,0,pp.total),audit(action,pp.name,num(inc.qty),{incidentId:iid,newIncidentId:newId})]);}
+    catch(err){await db.prepare("UPDATE peripherals SET repair=repair-?1,damaged=damaged+?1,updated_at=?2 WHERE id=?3").bind(num(inc.qty),at,inc.peri_id).run().catch(()=>{});await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='transferring'").bind(iid).run().catch(()=>{});throw err;}
+    return jsonResp({ok:true,newIncidentId:newId});
+   }
+   if(action==="damage_repair"&&inc.incident_type!=="damage")return fail("报损修复只能处理报损记录",409);
+   if(action==="finish_repair"&&inc.incident_type!=="repair")return fail("返厂维修完成只能处理返厂维修记录",409);
+   const claim=await db.prepare("UPDATE peripheral_incidents SET status='processing' WHERE id=?1 AND status IN ('pending','repairing') AND incident_type=?2").bind(iid,action==="damage_repair"?"damage":"repair").run();if(Number(claim?.meta?.changes||0)!==1)return fail("维修记录已被其他操作处理",409);
+   if(action==="damage_repair"){
+    const stock=await db.prepare("UPDATE peripherals SET available=available+?1,damaged=damaged-?1,updated_at=?2 WHERE id=?3 AND damaged>=?1").bind(num(inc.qty),at,inc.peri_id).run();
+    if(Number(stock?.meta?.changes||0)!==1){await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run().catch(()=>{});return fail("待处理报损库存不足，已阻止修复，请先核对库存",409);}
+    try{await db.batch([db.prepare("UPDATE peripheral_incidents SET status='repaired',handle_note=?1 WHERE id=?2 AND status='processing'").bind(txt(b.note||"报损修复完成"),iid),log(pp.name,`报损修复完成（${pp.name}）`,0,pp.total),audit(action,pp.name,num(inc.qty),{incidentId:iid})]);}
+    catch(err){await db.prepare("UPDATE peripherals SET available=available-?1,damaged=damaged+?1,updated_at=?2 WHERE id=?3").bind(num(inc.qty),at,inc.peri_id).run().catch(()=>{});await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run().catch(()=>{});throw err;}
+    return jsonResp({ok:true,incidentId:iid,outcome:"repaired"});
+   }
+   const scrap=b.outcome==="scrap",note=txt(b.note,500);if(!note){await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run();return fail("请填写维修处理说明");}
+   if(num(pp.repair)<num(inc.qty)){await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run();return fail("维修库存数量与维修单不一致，请先执行库存校准SQL",409);}
+   const stock= scrap
+    ? await db.prepare("UPDATE peripherals SET total=total-?1,repair=repair-?1,updated_at=?2 WHERE id=?3 AND total>=?1 AND repair>=?1").bind(num(inc.qty),at,inc.peri_id).run()
+    : await db.prepare("UPDATE peripherals SET available=available+?1,repair=repair-?1 WHERE id=?2 AND repair>=?1").bind(num(inc.qty),inc.peri_id).run();
+   if(Number(stock?.meta?.changes||0)!==1){await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run();return fail("维修库存已变化，请刷新后重试",409);}
+   try{await db.batch([db.prepare("UPDATE peripheral_incidents SET status=?1,handle_note=?2 WHERE id=?3 AND status='processing'").bind(scrap?"scrapped":"repaired",note,iid),log(pp.name,scrap?`返修报废核减（${pp.name}）`:`返修完成恢复可借（${pp.name}）`,scrap?-num(inc.qty):0,scrap?num(pp.total)-num(inc.qty):num(pp.total)),audit(action,pp.name,num(inc.qty),{incidentId:iid,outcome:scrap?"scrap":"restored"})]);}
+   catch(err){if(scrap)await db.prepare("UPDATE peripherals SET total=total+?1,repair=repair+?1,updated_at=?2 WHERE id=?3").bind(num(inc.qty),at,inc.peri_id).run().catch(()=>{});else await db.prepare("UPDATE peripherals SET available=available-?1,repair=repair+?1 WHERE id=?2").bind(num(inc.qty),inc.peri_id).run().catch(()=>{});await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run().catch(()=>{});throw err;}
+   return jsonResp({ok:true,incidentId:iid,outcome:scrap?"scrap":"restored"});
+  }
+  if(action==="create_peripheral"){
+   if(!["admin","director","cashier"].includes(u.role))return fail("无权新增外设",403);
+   const name=txt(b.name,100),category=txt(b.category,60),rent=Number(b.rentFee),stock=num(b.stock),img=txt(b.imgUrl,700000);
+   if(!name||!category||!Number.isFinite(rent)||rent<0||!Number.isInteger(stock)||stock<1||stock>10000)return fail("外设名称、分类、租金或初始库存无效");
+   const newId=`p${crypto.randomUUID().replace(/-/g,"")}`;
+   await db.batch([db.prepare(`INSERT INTO peripherals(id,name,category,img_data,rent_fee,total,available,repair,damaged,active,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6,0,0,1,?7)`).bind(newId,name,category,img,rent,stock,at),log(name,"新增外设入库",stock,stock),audit(action,name,stock,{newId,category,rentFee:rent})]);
+   return jsonResp({ok:true,peripheral:{id:newId,name,category,imgUrl:img,rentFee:rent,total:stock,available:stock,repair:0,damaged:0,active:true}});
+  }
+  if(action==="edit_peripheral"){
+   if(!p)return fail("外设不存在",404);
+   const category=txt(b.category,60);
+   if(u.role==="cashier"){
+    if(!category)return fail("外设分类不能为空");
+    await db.batch([db.prepare("UPDATE peripherals SET category=?1,updated_at=?2 WHERE id=?3").bind(category,at,id),log(p.name,`修改外设分类（${p.category} → ${category}）`,0,p.total),audit(action,p.name,0,{category,categoryOnly:true})]);
+    return jsonResp({ok:true,peripheral:{id,name:p.name,category,imgUrl:p.img_data||"",rentFee:p.rent_fee,total:p.total,available:p.available,active:Boolean(p.active)}});
+   }
+   const name=txt(b.name,100),rent=Number(b.rentFee),img=txt(b.imgUrl,700000);
+   if(!name||!category||!Number.isFinite(rent)||rent<0)return fail("外设资料无效");
+   await db.batch([db.prepare("UPDATE peripherals SET name=?1,category=?2,rent_fee=?3,img_data=?4,updated_at=?5 WHERE id=?6").bind(name,category,rent,img,at,id),log(name,`修改外设资料（${p.name} → ${name}）`,0,p.total),audit(action,name,0,{oldName:p.name,category,rentFee:rent})]);return jsonResp({ok:true,peripheral:{id,name,category,imgUrl:img,rentFee:rent,total:p.total,available:p.available,active:Boolean(p.active)}});
+  }
+  if(action==="delete_peripheral"){
+   if(!manager)return fail("仅主管及超级管理员可删除外设",403);if(!p)return fail("外设不存在",404);if(p.active||num(p.total)!==0||num(p.available)!==0)return fail("必须先下架并将库存清零才能删除",409);
+   const used=await db.prepare("SELECT (SELECT COUNT(*) FROM peripheral_incidents WHERE peri_id=?1)+(SELECT COUNT(*) FROM cafe_rentals WHERE peri_id=?1)+(SELECT COUNT(*) FROM rooms WHERE stay_json LIKE ?2) AS n").bind(id,`%${id}%`).first();if(num(used?.n)>0)return fail("该外设仍有关联历史或业务记录，不能删除",409);
+   await db.batch([log(p.name,"删除外设（已下架且库存为0）",0,0),audit(action,p.name,0,{deleted:true}),db.prepare("DELETE FROM peripherals WHERE id=?1 AND active=0 AND total=0").bind(id)]);return jsonResp({ok:true,deleted:true});
+  }
+  if(action==="shelf"){
+   if(!p)return fail("外设不存在",404);const active=b.active?1:0;await db.prepare("UPDATE peripherals SET active=?1,updated_at=?2 WHERE id=?3").bind(active,at,id).run();await db.batch([log(p.name,active?"重新上架":"下架外设",0,p.total),audit(action,p.name,0,{active})]);return jsonResp({ok:true,active:Boolean(active)});
+  }
+  return fail("暂不支持该外设操作");
+ }catch(e){console.error("外设服务端操作失败",e);return fail("外设操作未完成，请刷新数据确认后重试",500);}
+}

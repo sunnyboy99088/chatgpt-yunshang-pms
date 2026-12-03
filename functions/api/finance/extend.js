@@ -1,0 +1,63 @@
+import { jsonResp, getAuthenticatedUser } from "../../_auth.js";
+import { getActiveShift } from "../../_shift.js";
+function hotelNow(){const p=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));return {date:`${v.year}-${v.month}-${v.day}`,time:`${v.hour}:${v.minute}:${v.second}`};}
+const money=n=>Math.round((Number(n)+Number.EPSILON)*100)/100;
+const fail=(error,status=400)=>jsonResp({ok:false,error},status);
+function addDays(date,days){const d=new Date(`${date}T12:00:00+08:00`);d.setDate(d.getDate()+days);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+export async function onRequestPost(context){
+ const user=await getAuthenticatedUser(context);if(!user)return fail("未登录或登录已过期",401);
+ let body;try{body=await context.request.json();}catch{return fail("请求格式错误");}
+ const roomId=String(body?.roomId||"").trim(),key=String(body?.idempotencyKey||"").trim(),mode=String(body?.payMode||"offline");
+ if(!roomId||! /^[A-Za-z0-9_-]{12,100}$/.test(key))return fail("房间编号或幂等请求编号无效");
+ if(!["offline","online"].includes(mode))return fail("续住方式无效");
+ const db=context.env.DB;
+ const prior=await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+ if(prior){let x={};try{x=JSON.parse(prior.result_json||"{}");}catch{}return jsonResp({ok:true,replay:true,...x});}
+ const room=await db.prepare("SELECT * FROM rooms WHERE room_no=?1").bind(roomId).first();
+ if(!room||room.status!=="occupied"||!room.stay_json)return fail("房间当前不是有效入住状态",409);
+ let stay;try{stay=JSON.parse(room.stay_json);}catch{return fail("入住资料异常，已阻止续住",409);}
+ if(!stay.checkoutTime||!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(stay.checkoutTime))return fail("原退房时间异常",409);
+ const days=Math.trunc(Number(body?.days));if(!Number.isInteger(days)||days<1||days>30)return fail("续住天数必须为1至30天");
+ const now=hotelNow(),createdAt=`${now.date} ${now.time}`;
+ const shift=await getActiveShift(db, user);
+ if(!shift)return fail("系统正在自动计算当前班次，请刷新后重试",409);
+ 
+ let channel="",fee=0,stdFee=0,order=null;
+ if(mode==="offline"){
+   const maxDays=Math.max(1,Math.min(30,Number(room.max_check_in_days)||1));
+   if(days>maxDays)return fail(`当前房价最多允许续住${maxDays}天`,409);
+   channel=String(body?.channel||"").trim();
+   const ch=await db.prepare("SELECT name FROM payment_channels WHERE name=?1 AND channel_type='offline' AND enabled=1").bind(channel).first();
+   if(!ch)return fail("收款渠道不存在或已停用",409);
+   fee=money(Number(room.today_day_price)*days);stdFee=money(Number(room.default_day_price)*days);
+ }else{
+   const orderNo=String(body?.orderNo||"").trim();if(!orderNo)return fail("线上续住必须选择平台订单");
+   order=await db.prepare("SELECT * FROM online_orders WHERE order_no=?1").bind(orderNo).first();
+   if(!order||Number(order.used)!==0)return fail("线上续住订单不存在或已核销",409);
+   channel=String(body?.platform||"").trim();if(channel!==String(order.platform))return fail("订单平台与所选平台不一致",409);
+   if(days!==Math.max(1,Math.min(30,Number(order.days)||1)))return fail("续住天数与平台订单不一致",409);
+   fee=money(Number(order.bottom_price));stdFee=money(Number(room.default_day_price)*days);
+   if(!(fee>=0&&fee<=100000))return fail("平台订单底价异常",409);
+ }
+ const oldCheckout=stay.checkoutTime,newCheckout=`${addDays(oldCheckout.slice(0,10),days)} 14:00`;
+ const updatedStay={...stay,stayType:"day",days:(Math.max(0,Number(stay.days)||0)+days),fee:money((Number(stay.fee)||0)+fee),origDailyPaid:money(fee/days),checkoutTime:newCheckout};
+ const ledgerId=`L${crypto.randomUUID().replace(/-/g,"")}`,operationId=`OP${crypto.randomUUID().replace(/-/g,"")}`;
+ const ledger={id:ledgerId,date:shift.business_date,time:now.time,shift:shift.shift_name,roomId,guestName:String(stay.guestName||""),idCard:String(stay.idCard||""),payMode:mode,channel,bizType:"extend",desc:`${mode==="online"?"线上":"线下"}续住 ${days}天${order?` (${order.order_no})`:""} (至${newCheckout.slice(0,10)})`,stdFee,fee,deposit:0,cashier:user.displayName,auditStatus:mode==="online"?"auto_exempt":"pending",locked:false};
+ const result={roomId,ledgerId,days,fee,newCheckout,stay:updatedStay,ledger,orderNo:order?.order_no||""};
+ const claim=await db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4").bind(JSON.stringify(updatedStay),createdAt,roomId,room.stay_json).run();
+ if(Number(claim?.meta?.changes||0)!==1)return fail("房间入住信息已发生变化，请刷新后重试",409);
+ let orderClaimed=false;
+ try{
+   if(order){const u=await db.prepare("UPDATE online_orders SET used=1,used_room=?1 WHERE order_no=?2 AND used=0").bind(`${roomId}(续住)`,order.order_no).run();if(Number(u?.meta?.changes||0)!==1)throw new Error("线上订单已被其他操作核销");orderClaimed=true;}
+   await db.batch([
+    db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json) VALUES(?1,?2,'extend',?3,?4,?5,?6,?7,?8,?9)`).bind(operationId,key,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result)),
+    db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'extend',?10,?11,?12,0,?13,?14,0)`).bind(ledgerId,shift.business_date,now.time,shift.shift_name,roomId,ledger.guestName,ledger.idCard,mode,channel,ledger.desc,stdFee,fee,user.displayName,ledger.auditStatus),
+    db.prepare(`INSERT INTO finance_audit_events(event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json) VALUES(?1,?2,'extension_posted',?3,0,?4,?5,?6,?7,?8,?9,?10)`).bind(`finance:${ledgerId}`,ledgerId,fee,shift.business_date,shift.shift_name,user.id,user.displayName,user.role,createdAt,JSON.stringify({roomId,days,mode,orderNo:order?.order_no||"",oldCheckout,newCheckout}))
+   ]);
+   return jsonResp({ok:true,...result});
+ }catch(err){
+   try{await db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4").bind(room.stay_json,createdAt,roomId,JSON.stringify(updatedStay)).run();if(orderClaimed&&order)await db.prepare("UPDATE online_orders SET used=0,used_room='' WHERE order_no=?1 AND used_room=?2").bind(order.order_no,`${roomId}(续住)`).run();}catch(e){console.error("续住回滚失败",e);}
+   const replay=await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(()=>null);if(replay){let x={};try{x=JSON.parse(replay.result_json||"{}");}catch{}return jsonResp({ok:true,replay:true,...x});}
+   console.error("服务端续住失败",err);return fail("续住记账未完成，请刷新房态确认后重试",409);
+ }
+}

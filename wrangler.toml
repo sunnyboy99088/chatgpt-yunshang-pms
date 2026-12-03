@@ -1,0 +1,8 @@
+name = "chatgpt-yunshang-pms"
+compatibility_date = "2026-12-02"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "chatgpt-yunshang-pms-db"
+database_id = "048d2d75-69b5-4351-9f23-2d1f140f62f0"

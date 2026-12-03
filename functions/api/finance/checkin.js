@@ -1,0 +1,183 @@
+import { jsonResp, getAuthenticatedUser } from "../../_auth.js";
+import { getActiveShift } from "../../_shift.js";
+
+function hotelNow() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+  }).formatToParts(new Date());
+  const v = Object.fromEntries(parts.map(p => [p.type, p.value]));
+  return { date: `${v.year}-${v.month}-${v.day}`, time: `${v.hour}:${v.minute}:${v.second}` };
+}
+const money = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const fail = (error, status = 400) => jsonResp({ ok: false, error }, status);
+
+export async function onRequestPost(context) {
+  const user = await getAuthenticatedUser(context);
+  if (!user) return fail("未登录或登录已过期", 401);
+  let body;
+  try { body = await context.request.json(); } catch { return fail("请求格式错误"); }
+
+  const key = String(body?.idempotencyKey || "").trim();
+  const roomId = String(body?.roomId || "").trim();
+  const guestName = String(body?.guestName || "").trim();
+  const idCard = String(body?.idCard || "").trim().toUpperCase();
+  const phone = String(body?.phone || "").trim();
+  const mode = String(body?.payMode || "");
+  const channel = String(body?.channel || "").trim();
+  const stayType = String(body?.stayType || "day");
+  const days = Math.max(1, Math.min(30, Math.trunc(Number(body?.days) || 1)));
+  const hours = Math.trunc(Number(body?.hours) || 0);
+  const deposit = Number(body?.deposit);
+  const checkoutTime = String(body?.checkoutTime || "").trim();
+  if (!/^[A-Za-z0-9_-]{12,100}$/.test(key)) return fail("缺少有效的幂等请求编号");
+  if (!roomId || !guestName || !idCard || !phone) return fail("入住人、证件号、电话和房间不能为空");
+  if (!["offline", "online"].includes(mode)) return fail("无效的收款方式");
+  if (!Number.isFinite(deposit) || deposit < 0 || deposit > 100000) return fail("押金金额无效");
+  if (!checkoutTime || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(checkoutTime)) return fail("预计退房时间格式无效");
+  if (stayType === "hour" && (hours < 3 || hours > 12)) return fail("钟点房时长无效");
+  if (!["day", "hour"].includes(stayType)) return fail("入住类型无效");
+
+  const db = context.env.DB;
+  const prior = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+  if (prior) {
+    let result = {}; try { result = JSON.parse(prior.result_json || "{}"); } catch {}
+    return jsonResp({ ok: true, replay: true, ...result });
+  }
+
+  const [room, shift] = await Promise.all([
+    db.prepare("SELECT * FROM rooms WHERE room_no=?1").bind(roomId).first(),
+    getActiveShift(db, user)
+  ]);
+  if (!room) return fail("房间不存在", 404);
+  const isReserved = room.status === "reserved" && Boolean(room.stay_json);
+  if (room.status !== "free" && !isReserved) return fail("该房间当前不是可办理入住状态，请刷新房态后重试", 409);
+  if (!shift) return fail("系统正在自动计算当前班次，请刷新后重试", 409);
+  let reservedStay = null;
+  if (isReserved) { try { reservedStay = JSON.parse(room.stay_json); } catch { return fail("预订房间数据异常，请先核对预订信息", 409); } }
+
+  let fee = 0, stdFee = 0, finalDays = days, finalHours = 0, order = null;
+  if (mode === "offline") {
+    const channelRow = await db.prepare("SELECT name FROM payment_channels WHERE name=?1 AND channel_type='offline' AND enabled=1").bind(channel).first();
+    if (!channelRow) return fail("收款渠道不存在或已停用", 409);
+    if (stayType === "day") {
+      fee = money(Number(room.today_day_price) * days);
+      stdFee = money(Number(room.default_day_price) * days);
+    } else {
+      finalDays = 0; finalHours = hours;
+      const multiplier = hours === 3 ? 1 : (hours === 4 ? 1.3 : 1.6);
+      fee = money(Number(room.today_hour_price) * multiplier);
+      stdFee = money(Number(room.default_hour_price) * multiplier);
+    }
+  } else {
+    const orderNo = String(body?.orderNo || "").trim();
+    if (!orderNo) return fail("线上入住必须提供订单号");
+    order = await db.prepare("SELECT * FROM online_orders WHERE order_no=?1").bind(orderNo).first();
+    if (!order || Number(order.used) !== 0) return fail("线上订单不存在或已经核销", 409);
+    if (String(order.platform) !== channel) return fail("订单平台与收款渠道不一致", 409);
+    finalDays = Math.max(1, Math.min(30, Number(order.days) || 1));
+    fee = money(order.bottom_price);
+    stdFee = money(Number(room.default_day_price) * finalDays);
+  }
+
+  const prepaidFee = isReserved ? money(Number(reservedStay?.fee) || 0) : 0;
+  const prepaidDeposit = isReserved ? money(Number(reservedStay?.deposit) || 0) : 0;
+  const grossFee = fee;
+  const amountDue = mode === "online" ? fee : money(Math.max(0, fee - prepaidFee));
+  const depositDue = money(Math.max(0, deposit));
+  const totalDeposit = money(prepaidDeposit + depositDue);
+  const now = hotelNow();
+  const createdAt = `${now.date} ${now.time}`;
+  const ledgerId = `L${crypto.randomUUID().replace(/-/g, "")}`;
+  const operationId = `OP${crypto.randomUUID().replace(/-/g, "")}`;
+  const requestedPeripherals = Array.isArray(body?.peripherals) ? body.peripherals : [];
+  const peripheralMap = new Map();
+  for (const item of requestedPeripherals) {
+    const periId = String(item?.periId || "").trim();
+    const qty = Math.trunc(Number(item?.qty));
+    if (!periId || !Number.isInteger(qty) || qty < 1 || qty > 50) return fail("入住外设清单数量或编号无效");
+    peripheralMap.set(periId, (peripheralMap.get(periId) || 0) + qty);
+  }
+  const rentedPeripherals = [];
+  for (const [periId, qty] of peripheralMap) {
+    if (qty > 50) return fail("同一种外设单次入住租借数量不能超过50件");
+    const peri = await db.prepare("SELECT id,name,active,available FROM peripherals WHERE id=?1").bind(periId).first();
+    if (!peri || !peri.active) return fail(`外设 ${periId} 不存在或已下架`, 409);
+    if (Number(peri.available) < qty) return fail(`外设【${peri.name}】可借库存不足`, 409);
+    rentedPeripherals.push({ periId, name: peri.name, qty, time: createdAt });
+  }
+  const stay = {
+    guestName, idCard, phone, payMode: mode, channel,
+    orderNo: order?.order_no || "", stayType, days: finalDays, hours: finalHours,
+    origDailyPaid: finalDays > 0 ? money(grossFee / finalDays) : grossFee,
+    fee: grossFee, deposit: totalDeposit, checkinTime: createdAt, checkoutTime,
+    peripherals: rentedPeripherals
+  };
+  const ledger = {
+    id: ledgerId, date: shift.business_date, time: now.time, shift: shift.shift_name,
+    roomId, guestName, idCard, payMode: mode, channel, bizType: "checkin",
+    desc: (stayType === "hour" ? `钟点房 ${hours}小时 (${checkoutTime.slice(11)})` : `全日房 ${finalDays}天`) + (prepaidFee || prepaidDeposit ? `（预订转入住·已抵扣预收房费¥${prepaidFee}/押金¥${prepaidDeposit}）` : ""),
+    stdFee: money(Math.max(0, stdFee - prepaidFee)), fee: amountDue, deposit: depositDue, cashier: user.displayName,
+    auditStatus: mode === "online" ? "auto_exempt" : "pending", locked: false
+  };
+  const result = { ledgerId, roomId, businessDate: shift.business_date, shift: shift.shift_name, fee: ledger.fee, grossFee, deposit: ledger.deposit, prepaidFee, prepaidDeposit };
+  // 先以条件更新原子占用房间，阻止两个不同请求同时办理同一间房。
+  // 后续财务流水、审计事件、幂等记录和订单核销放在同一个 D1 batch 中。
+  const claim = await db.prepare(`UPDATE rooms SET status='occupied', stay_json=?1, today_day_price=default_day_price,
+    today_hour_price=default_hour_price, max_check_in_days=1, updated_at=?2 WHERE room_no=?3 AND status=?4`)
+    .bind(JSON.stringify(stay), createdAt, roomId, isReserved ? "reserved" : "free").run();
+  if (Number(claim?.meta?.changes || 0) !== 1) return fail("房间状态已发生变化，请刷新后重试", 409);
+
+  const statements = [];
+  rentedPeripherals.forEach((item, index) => {
+    statements.push(db.prepare(`INSERT INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator)
+      VALUES(?1,'borrow',?2,'酒店',?3,?4,?5,'入住借出',?6,0,0,?7)`)
+      .bind(`PB${key}_${index}`, createdAt, `${roomId}房`, guestName, item.name, item.qty, user.displayName));
+    statements.push(db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json)
+      VALUES(?1,'checkin_borrow',?2,?3,?4,?5,?6,?7,?8,?9,?10)`)
+      .bind(`inventory:checkin:${key}:${index}`, item.name, item.qty, user.id, user.displayName, user.role, createdAt, shift.business_date, shift.shift_name, JSON.stringify({roomId,periId:item.periId,qty:item.qty})));
+  });
+  statements.push(
+    db.prepare(`INSERT INTO finance_business_operations (operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
+      VALUES (?1,?2,'checkin',?3,?4,?5,?6,?7,?8,?9)`)
+      .bind(operationId, key, ledgerId, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result)),
+    db.prepare(`INSERT INTO ledger_records (id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkin',?10,?11,?12,?13,?14,?15,0)`)
+      .bind(ledgerId, shift.business_date, now.time, shift.shift_name, roomId, guestName, idCard, mode, channel, ledger.desc, ledger.stdFee, ledger.fee, ledger.deposit, user.displayName, ledger.auditStatus),
+    db.prepare(`INSERT INTO finance_audit_events (event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
+      VALUES (?1,?2,'checkin_posted',?3,?4,?5,?6,?7,?8,?9,?10,?11)`)
+      .bind(`finance:${ledgerId}`, ledgerId, ledger.fee, ledger.deposit, shift.business_date, shift.shift_name, user.id, user.displayName, user.role, createdAt, JSON.stringify({roomId, payMode:mode, channel, prepaidFee, prepaidDeposit}))
+  );
+  let orderClaimed = false;
+  const stockDebited = [];
+  try {
+    for (const item of rentedPeripherals) {
+      const debit = await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND active=1 AND available>=?1")
+        .bind(item.qty, item.periId).run();
+      if (Number(debit?.meta?.changes || 0) !== 1) throw new Error(`外设【${item.name}】库存已变化或不足`);
+      stockDebited.push(item);
+    }
+    if (order) {
+      const used = await db.prepare("UPDATE online_orders SET used=1, used_room=?1 WHERE order_no=?2 AND used=0")
+        .bind(roomId, order.order_no).run();
+      if (Number(used?.meta?.changes || 0) !== 1) throw new Error("线上订单已被其他操作核销");
+      orderClaimed = true;
+    }
+    await db.batch(statements);
+    return jsonResp({ ok: true, ...result, stay, ledger });
+  } catch (err) {
+    // 后续记账失败时，仅在房间仍保持本次入住快照时回滚占房，避免覆盖并发产生的新状态。
+    try {
+      await db.prepare("UPDATE rooms SET status=?1, stay_json=?2, updated_at=?3 WHERE room_no=?4 AND status='occupied' AND stay_json=?5")
+        .bind(isReserved ? "reserved" : "free", isReserved ? room.stay_json : null, createdAt, roomId, JSON.stringify(stay)).run();
+      for (const item of stockDebited) await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2")
+        .bind(item.qty, item.periId).run().catch(() => {});
+      if (orderClaimed && order) await db.prepare("UPDATE online_orders SET used=0, used_room='' WHERE order_no=?1 AND used_room=?2")
+        .bind(order.order_no, roomId).run();
+    } catch (rollbackErr) { console.error("入住失败后的业务回滚失败", rollbackErr); }
+    const replay = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(() => null);
+    if (replay) { let data={}; try { data=JSON.parse(replay.result_json||"{}"); } catch {} return jsonResp({ ok:true, replay:true, ...data }); }
+    console.error("服务端入住记账失败", err);
+    return fail("入住记账未完成，请刷新房态确认后重试。" + (err?.message || ""), 409);
+  }
+}

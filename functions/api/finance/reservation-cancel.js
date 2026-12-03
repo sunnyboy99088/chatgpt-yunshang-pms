@@ -1,0 +1,81 @@
+import { jsonResp, getAuthenticatedUser } from "../../_auth.js";
+import { getActiveShift } from "../../_shift.js";
+
+function hotelNow() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+  }).formatToParts(new Date());
+  const v = Object.fromEntries(parts.map(p => [p.type, p.value]));
+  return { date: `${v.year}-${v.month}-${v.day}`, time: `${v.hour}:${v.minute}:${v.second}` };
+}
+const money = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const fail = (error, status = 400) => jsonResp({ ok: false, error }, status);
+
+export async function onRequestPost(context) {
+  const user = await getAuthenticatedUser(context);
+  if (!user) return fail("未登录或登录已过期", 401);
+  let body;
+  try { body = await context.request.json(); } catch { return fail("请求格式错误"); }
+  const roomId = String(body?.roomId || "").trim();
+  const key = String(body?.idempotencyKey || "").trim();
+  if (!roomId || !/^[A-Za-z0-9_-]{12,100}$/.test(key)) return fail("房间编号或幂等请求编号无效");
+  const db = context.env.DB;
+  const prior = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+  if (prior) {
+    let result = {}; try { result = JSON.parse(prior.result_json || "{}"); } catch {}
+    return jsonResp({ ok: true, replay: true, ...result });
+  }
+  const room = await db.prepare("SELECT id,status,stay_json FROM rooms WHERE room_no=?1").bind(roomId).first();
+  if (!room || room.status !== "reserved" || !room.stay_json) return fail("该房间已不是预订状态，请刷新后重试", 409);
+  let stay;
+  try { stay = JSON.parse(room.stay_json); } catch { return fail("预订资料异常，已阻止取消，请先核对", 409); }
+  const fee = money(Math.max(0, Number(stay.fee) || 0));
+  const deposit = money(Math.max(0, Number(stay.deposit) || 0));
+  const needsRefundLedger = stay.payMode === "offline" && (fee > 0 || deposit > 0);
+  if (needsRefundLedger && user.role !== "admin") return fail("该预订涉及预收款退款，只有超级管理员可以执行退款；请联系管理员办理", 403);
+  const now = hotelNow();
+  const createdAt = `${now.date} ${now.time}`;
+  let shift = null;
+  if (needsRefundLedger) {
+    shift = await getActiveShift(db, user);
+    if (!shift) return fail("系统正在自动计算当前班次，请刷新后重试", 409);
+  }
+  const ledgerId = needsRefundLedger ? `L${crypto.randomUUID().replace(/-/g, "")}` : "";
+  const operationId = `OP${crypto.randomUUID().replace(/-/g, "")}`;
+  const result = { roomId, status: "free", ledgerId, refundFee: needsRefundLedger ? -fee : 0, refundDeposit: needsRefundLedger ? -deposit : 0 };
+  const claim = await db.prepare("UPDATE rooms SET status='free',stay_json=NULL,updated_at=?1 WHERE room_no=?2 AND status='reserved' AND stay_json=?3")
+    .bind(createdAt, roomId, room.stay_json).run();
+  if (Number(claim?.meta?.changes || 0) !== 1) return fail("预订状态已发生变化，请刷新后重试", 409);
+  try {
+    const statements = [];
+    if (stay.orderNo) statements.push(db.prepare("UPDATE online_orders SET reserved_room='' WHERE order_no=?1 AND reserved_room=?2").bind(String(stay.orderNo), roomId));
+    statements.push(db.prepare(`INSERT INTO finance_business_operations
+      (operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
+      VALUES (?1,?2,'reservation_cancel',?3,?4,?5,?6,?7,?8,?9)`)
+      .bind(operationId, key, ledgerId, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result)));
+    if (needsRefundLedger) {
+      const desc = `取消预订退还预收房费¥${fee}/押金¥${deposit}`;
+      statements.push(db.prepare(`INSERT INTO ledger_records
+        (id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,'offline',?8,'reserve_cancel',?9,0,?10,?11,?12,'pending',0)`)
+        .bind(ledgerId, shift.business_date, now.time, shift.shift_name, roomId, String(stay.guestName || ""), String(stay.idCard || ""), String(stay.channel || ""), desc, -fee, -deposit, user.displayName));
+      statements.push(db.prepare(`INSERT INTO finance_audit_events
+        (event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
+        VALUES (?1,?2,'reservation_refund_posted',?3,?4,?5,?6,?7,?8,?9,?10,?11)`)
+        .bind(`finance:${ledgerId}`, ledgerId, -fee, -deposit, shift.business_date, shift.shift_name, user.id, user.displayName, user.role, createdAt, JSON.stringify({roomId,orderNo:stay.orderNo||""})));
+    }
+    await db.batch(statements);
+    return jsonResp({ ok: true, ...result, ledger: needsRefundLedger ? {
+      id:ledgerId,date:shift.business_date,time:now.time,shift:shift.shift_name,roomId,guestName:String(stay.guestName||""),idCard:String(stay.idCard||""),
+      payMode:"offline",channel:String(stay.channel||""),bizType:"reserve_cancel",desc:`取消预订退还预收房费¥${fee}/押金¥${deposit}`,
+      stdFee:0,fee:-fee,deposit:-deposit,cashier:user.displayName,auditStatus:"pending",locked:false
+    } : null });
+  } catch (err) {
+    try { await db.prepare("UPDATE rooms SET status='reserved',stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='free' AND stay_json IS NULL").bind(room.stay_json, createdAt, roomId).run(); } catch (rollbackErr) { console.error("取消预订失败后的房态回滚失败", rollbackErr); }
+    const replay = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(() => null);
+    if (replay) { let data={}; try { data=JSON.parse(replay.result_json||"{}"); } catch {} return jsonResp({ok:true,replay:true,...data}); }
+    console.error("服务端取消预订失败", err);
+    return fail("取消预订未完成，请刷新房态后重试", 409);
+  }
+}

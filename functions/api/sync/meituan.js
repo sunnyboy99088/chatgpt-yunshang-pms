@@ -1,0 +1,313 @@
+const ALLOWED_ORIGINS = new Set([
+  "https://me.meituan.com",
+  "https://eb.meituan.com",
+  "https://yunshang-pms.pages.dev",
+]);
+
+function getCorsHeaders(request) {
+  const origin = request.headers.get("Origin") || "";
+  const allowOrigin = ALLOWED_ORIGINS.has(origin) ? origin : "https://me.meituan.com";
+  return {
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Meituan-Sync-Key",
+    "Access-Control-Max-Age": "86400",
+    "Vary": "Origin",
+  };
+}
+
+function jsonResponse(data, status = 200, corsHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...corsHeaders,
+    },
+  });
+}
+
+function formatBeijingTime(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const map = {};
+  for (const p of parts) {
+    if (p.type !== "literal") map[p.type] = p.value;
+  }
+  return `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute}:${map.second}`;
+}
+
+function extractDateStr(rawDate, timestampMs) {
+  if (typeof rawDate === "string" && rawDate.trim()) {
+    const m = rawDate.trim().match(/\d{4}-\d{2}-\d{2}/);
+    if (m) return m[0];
+  }
+  if (Number.isFinite(Number(timestampMs)) && Number(timestampMs) > 0) {
+    const parts = new Intl.DateTimeFormat("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date(Number(timestampMs)));
+    const map = {};
+    for (const p of parts) {
+      if (p.type !== "literal") map[p.type] = p.value;
+    }
+    return `${map.year}-${map.month}-${map.day}`;
+  }
+  return "";
+}
+
+function calcDays(raw, checkInDate, checkOutDate) {
+  const totalRN = Number(raw?.partRefundInfo?.totalRoomNightCount);
+  if (Number.isFinite(totalRN) && totalRN > 0) return totalRN;
+  if (checkInDate && checkOutDate) {
+    const t1 = Date.parse(`${checkInDate}T00:00:00+08:00`);
+    const t2 = Date.parse(`${checkOutDate}T00:00:00+08:00`);
+    if (Number.isFinite(t1) && Number.isFinite(t2) && t2 > t1) {
+      return Math.max(1, Math.round((t2 - t1) / 86400000));
+    }
+  }
+  return Math.max(1, parseInt(raw?.days ?? raw?.nights ?? 1, 10) || 1);
+}
+
+function mapRawStatusToCode(rawStatus, rawLabel) {
+  if (typeof rawStatus === "number" || /^\d+$/.test(String(rawStatus ?? "").trim())) {
+    return Number(rawStatus);
+  }
+  const s = String(rawStatus || "").trim().toUpperCase();
+  const label = String(rawLabel || "").trim();
+  if (s === "CANCELED" || s === "CANCELLED" || s === "REFUNDED" || label.includes("取消")) {
+    return 1;
+  }
+  return 0;
+}
+
+function extractGuestName(raw) {
+  if (Array.isArray(raw?.guests) && raw.guests.length > 0) {
+    const names = raw.guests.map((g) => String(g?.name || "").trim()).filter(Boolean);
+    if (names.length > 0) return names.join("、");
+  }
+  if (Array.isArray(raw?.contacts) && raw.contacts.length > 0) {
+    const names = raw.contacts.map((c) => String(c?.name || "").trim()).filter(Boolean);
+    if (names.length > 0) return names.join("、");
+  }
+  return String(raw?.guest_name ?? raw?.guestName ?? raw?.bookerName ?? raw?.contactName ?? "").trim();
+}
+
+function normalizeToOnlineOrder(raw, nowStr) {
+  const orderNo = String(raw?.order_no ?? raw?.orderNo ?? raw?.orderId ?? "").trim();
+  if (!orderNo) return null;
+
+  const guestName = extractGuestName(raw);
+  const idCard = String(
+    raw?.id_card ?? raw?.idCard ?? raw?.certNo ?? raw?.identityCard ?? raw?.guests?.[0]?.identity ?? ""
+  )
+    .trim()
+    .toUpperCase();
+  const phone = String(
+    raw?.phone ?? raw?.guest_phone ?? raw?.guestPhone ?? raw?.mobile ?? raw?.guests?.[0]?.phone ?? ""
+  ).trim();
+
+  const bookedRooms = Math.max(
+    1,
+    parseInt(raw?.booked_rooms ?? raw?.bookedRooms ?? raw?.roomCount ?? raw?.rooms ?? 1, 10) || 1
+  );
+  const bookedRooms2 = Math.max(0, parseInt(raw?.booked_rooms_2 ?? raw?.bookedRooms2 ?? 0, 10) || 0);
+
+  const checkInDate = extractDateStr(raw?.checkInDateString, raw?.checkInDate);
+  const checkOutDate = extractDateStr(raw?.checkOutDateString, raw?.checkOutDate);
+  const platformStayRange =
+    String(raw?.platform_stay_range || "").trim() ||
+    (checkInDate && checkOutDate ? `${checkInDate}~${checkOutDate}` : checkInDate || checkOutDate || "");
+
+  const days = calcDays(raw, checkInDate, checkOutDate);
+
+  let bottomPrice = 0;
+  if (raw?.bottom_price !== undefined || raw?.bottomPrice !== undefined) {
+    bottomPrice = Number(raw?.bottom_price ?? raw?.bottomPrice) || 0;
+  } else {
+    const fen = Number(raw?.realFloorPrice ?? raw?.floorPrice ?? raw?.price ?? raw?.settleAmount ?? raw?.amount ?? 0) || 0;
+    bottomPrice = Math.round(fen) / 100;
+  }
+
+  const statusCode =
+    raw?.status !== undefined && raw?.status !== null && raw?.status !== ""
+      ? mapRawStatusToCode(raw.status, raw.orderDisplayLabel)
+      : 0;
+
+  const usedRoom = String(raw?.used_room ?? raw?.usedRoom ?? raw?.roomNo ?? "").trim();
+  const used = bookedRooms2 >= bookedRooms || Boolean(raw?.used) ? 1 : 0;
+
+  return {
+    order_no: orderNo,
+    platform: "美团",
+    status: statusCode,
+    guest_name: guestName,
+    id_card: idCard,
+    phone,
+    room_type_hint: String(raw?.roomTypeHint ?? raw?.room_type ?? raw?.roomName ?? "").trim(),
+    days,
+    bottom_price: bottomPrice,
+    used,
+    used_room: usedRoom,
+    reserved_room: "",
+    booked_rooms: bookedRooms,
+    booked_rooms_2: bookedRooms2,
+    platform_stay_range: platformStayRange,
+    actual_stay_range: "",
+    created_at: String(raw?.created_at ?? raw?.bookingTimeString ?? raw?.aptCreatTimeString ?? nowStr),
+    updated_at: nowStr,
+  };
+}
+
+export async function onRequestOptions({ request }) {
+  return new Response(null, {
+    status: 204,
+    headers: getCorsHeaders(request),
+  });
+}
+
+export async function onRequestPost({ request, env }) {
+  const corsHeaders = getCorsHeaders(request);
+
+  try {
+    // 如果你的 D1 绑定名不是 DB，可自动回退查找第一个 D1 绑定
+    const db =
+      env?.DB ||
+      Object.values(env || {}).find((v) => v && typeof v.prepare === "function" && typeof v.batch === "function");
+
+    if (!db) {
+      return jsonResponse({ ok: false, error: "未找到 D1 数据库绑定（请在 Pages 绑定 DB）" }, 500, corsHeaders);
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ ok: false, error: "请求体不是合法 JSON" }, 400, corsHeaders);
+    }
+
+    const key = request.headers.get("X-Meituan-Sync-Key") || "";
+    const expected = env?.MEITUAN_SYNC_KEY || "";
+    if (!expected || key !== expected) {
+      return jsonResponse({ ok: false, error: "密钥校验失败 (401)" }, 401, corsHeaders);
+    }
+
+    const rawList = Array.isArray(body?.results)
+      ? body.results
+      : Array.isArray(body?.orders)
+      ? body.orders
+      : [];
+
+    const nowStr = formatBeijingTime(new Date());
+    const rows = rawList
+      .map((item) => normalizeToOnlineOrder(item, nowStr))
+      .filter(Boolean);
+
+    if (rows.length === 0) {
+      return jsonResponse({ ok: true, syncedCount: 0, message: "No valid orders" }, 200, corsHeaders);
+    }
+
+    const sql = `
+      INSERT INTO online_orders (
+        order_no, platform, status, guest_name, id_card, phone,
+        room_type_hint, days, bottom_price, used, used_room, reserved_room,
+        booked_rooms, booked_rooms_2, platform_stay_range, actual_stay_range,
+        created_at, updated_at
+      ) VALUES (
+        ?1, ?2, ?3, ?4, ?5, ?6,
+        ?7, ?8, ?9, ?10, ?11, ?12,
+        ?13, ?14, ?15, ?16,
+        ?17, ?18
+      )
+      ON CONFLICT(order_no) DO UPDATE SET
+        status = CASE
+          WHEN excluded.status = 1 THEN 1
+          ELSE online_orders.status
+        END,
+        guest_name = CASE
+          WHEN excluded.guest_name != '' THEN excluded.guest_name
+          ELSE online_orders.guest_name
+        END,
+        id_card = CASE
+          WHEN excluded.id_card != '' THEN excluded.id_card
+          ELSE online_orders.id_card
+        END,
+        phone = CASE
+          WHEN excluded.phone != '' THEN excluded.phone
+          ELSE online_orders.phone
+        END,
+        room_type_hint = CASE
+          WHEN excluded.room_type_hint != '' THEN excluded.room_type_hint
+          ELSE online_orders.room_type_hint
+        END,
+        days = excluded.days,
+        bottom_price = CASE
+          WHEN excluded.bottom_price > 0 THEN excluded.bottom_price
+          ELSE online_orders.bottom_price
+        END,
+        booked_rooms = excluded.booked_rooms,
+        platform_stay_range = CASE
+          WHEN excluded.platform_stay_range != '' THEN excluded.platform_stay_range
+          ELSE online_orders.platform_stay_range
+        END,
+        updated_at = excluded.updated_at
+    `;
+
+    const statements = rows.map((r) =>
+      db.prepare(sql).bind(
+        r.order_no,
+        r.platform,
+        r.status,
+        r.guest_name,
+        r.id_card,
+        r.phone,
+        r.room_type_hint,
+        r.days,
+        r.bottom_price,
+        r.used,
+        r.used_room,
+        r.reserved_room,
+        r.booked_rooms,
+        r.booked_rooms_2,
+        r.platform_stay_range,
+        r.actual_stay_range,
+        r.created_at,
+        r.updated_at
+      )
+    );
+
+    const version = String(Date.now());
+    statements.push(db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at")
+      .bind(JSON.stringify(version), nowStr));
+    await db.batch(statements);
+
+    return jsonResponse(
+      {
+        ok: true,
+        syncedCount: rows.length,
+        orderNos: rows.map((r) => r.order_no),
+        version,
+      },
+      200,
+      corsHeaders
+    );
+  } catch (err) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: err && err.message ? err.message : String(err),
+      },
+      500,
+      corsHeaders
+    );
+  }
+}
