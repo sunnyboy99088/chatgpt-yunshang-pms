@@ -230,6 +230,7 @@ export async function onRequestGet(context) {
         reservedRoom: o.reserved_room || "",
         bookedRooms: o.booked_rooms || 1,
         bookedRooms2: o.booked_rooms_2 || 0,
+        redeemedRooms: o.redeemed_rooms || 0,
         platformStayRange: o.platform_stay_range || "",
         actualStayRange: o.actual_stay_range || ""
       })),
