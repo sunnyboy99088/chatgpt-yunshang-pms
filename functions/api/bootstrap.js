@@ -471,6 +471,14 @@ export async function onRequestPost(context) {
       }
     }
 
+    // 财务流水只允许入住、退房、续住、预订等专用业务 API 创建；bootstrap 快照只能引用已存在流水。
+    const existingLedgerIds = new Set((await db.prepare("SELECT id FROM ledger_records").all()).results.map(x => String(x.id)));
+    for (const item of (Array.isArray(st.ledger) ? st.ledger : [])) {
+      if (!existingLedgerIds.has(String(item.id || ""))) {
+        return jsonResp({ ok: false, error: "发现未由服务端业务接口创建的财务流水，已拒绝快照写入。请刷新页面后重试。" }, 403);
+      }
+    }
+
     const nowStr = new Date().toISOString();
     const newVersion = String(Date.now());
     const oversizedImage = (st.peripherals || []).find(p => {
@@ -538,33 +546,7 @@ export async function onRequestPost(context) {
 
     // 财务与库存审计事件只能由对应服务端业务 API 写入；bootstrap 不再代写审计事件。
 
-    // 财务流水改为只追加：不再 DELETE + 全量重建。已有流水由 D1 主键和触发器保护。
-    (st.ledger || []).forEach(l => {
-      statements.push(
-        db.prepare(`INSERT OR IGNORE INTO ledger_records (
-          id, biz_date, biz_time, shift, room_id, guest_name, id_card, pay_mode, channel, biz_type, description, std_fee, fee, deposit, cashier, audit_status, locked
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)`)
-          .bind(
-            l.id ?? "",
-            l.date ?? "",
-            l.time ?? "",
-            l.shift ?? "",
-            l.roomId ?? "",
-            l.guestName ?? "",
-            String(l.idCard ?? "").trim(),
-            l.payMode ?? "",
-            l.channel ?? "",
-            l.bizType ?? "",
-            l.desc ?? "",
-            Number(l.stdFee) || 0,
-            Number(l.fee) || 0,
-            Number(l.deposit) || 0,
-            l.cashier ?? "",
-            l.auditStatus || "pending",
-            l.locked ? 1 : 0
-          )
-      );
-    });
+    // 财务流水在此只读引用，不通过 bootstrap 新增；新流水只能由对应服务端业务 API 追加。
 
     // 只有 admin 可以更新审核类字段；金额、客人、日期等业务事实永远不通过快照更新。
     if (user.role === "admin") {
