@@ -492,7 +492,14 @@ export async function onRequestPost(context) {
     ]);
     const desiredOfflineChannelIds = new Set((Array.isArray(st.offlineChannels) ? st.offlineChannels : []).map((c, i) => String(c.id ?? `offline_${i}`)));
     const desiredOnlinePlatformIds = new Set((Array.isArray(st.otaPlatforms) ? st.otaPlatforms : []).map((p, i) => String(p.id ?? `online_${i}`)));
-    const statements = [];
+    const statements = [
+      // 提交前再次续租并验证锁令牌。若校验/读取期间租约已过期或被另一请求接管，
+      // 第二条语句会触发 cfg_value NOT NULL 约束，整个 D1 batch 原子回滚，防止过期持锁者覆盖新数据。
+      db.prepare("UPDATE sync_lock SET expires_at=?1 WHERE id=1 AND lock_token=?2 AND expires_at>?3")
+        .bind(Date.now() + 120000, syncLockToken, Date.now()),
+      db.prepare("INSERT OR REPLACE INTO system_config(cfg_key,cfg_value,updated_at) VALUES('__bootstrap_sync_commit_guard__',CASE WHEN changes()=1 THEN '1' ELSE NULL END,?1)")
+        .bind(nowStr)
+    ];
     if (Array.isArray(st.offlineChannels)) {
       for (const oldChannel of (existingOfflineChannels.results || [])) {
         if (!desiredOfflineChannelIds.has(String(oldChannel.id))) {
@@ -540,6 +547,7 @@ export async function onRequestPost(context) {
 
     // 财务审核状态只能由 /api/finance/audit-approve 专用接口更新，并同步写入审计事件。
 
+    statements.push(db.prepare("DELETE FROM system_config WHERE cfg_key='__bootstrap_sync_commit_guard__'"));
     statements.push(db.prepare("UPDATE sync_lock SET lock_token = '', expires_at = 0 WHERE id = 1 AND lock_token = ?1").bind(syncLockToken));
     await db.batch(statements);
     syncLockReleased = true;
