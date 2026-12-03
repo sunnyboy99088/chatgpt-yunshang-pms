@@ -6,7 +6,7 @@ const ALLOWED_ORIGINS = new Set([
 
 function getCorsHeaders(request) {
   const origin = request.headers.get("Origin") || "";
-  const allowOrigin = ALLOWED_ORIGINS.has(origin) ? origin : "https://me.meituan.com";
+  const allowOrigin = "*";
   return {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
