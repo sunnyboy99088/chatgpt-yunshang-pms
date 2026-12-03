@@ -5544,7 +5544,7 @@ async function submitShiftHandover(force=false){
     if(data.nextShiftName)state.currentShiftName=data.nextShiftName;if(data.nextCashier)state.currentCashier=data.nextCashier;if(data.businessDate)state.currentBusinessDate=data.businessDate;if(data.version)__pmsDbVersion=data.version;
     closeHandoverCashModal();await loadTopbarShiftContext();
     const diff=Number(data.summary?.variance||0);const diffText=diff>0?`多款 ¥${diff.toFixed(2)}`:diff<0?`差款 ¥${Math.abs(diff).toFixed(2)}`:(data.summary?.channelMismatch?'渠道金额存在差异但净额一致':'账款一致');
-    showToast(`交班完成：${diffText}，已切换至${data.nextShiftName||'下一'}班`,'success');renderAll();
+    showToast(`交班完成：${diffText}，当前营业班次仍为${data.nextShiftName||'当前班次'}`,'success');renderAll();
   }catch(err){showToast(err.message||'交接班失败，请刷新后重试','error');if(btn){btn.disabled=false;btn.textContent=force?'确认强制交班':'核对并确认交班';}}
 }
 
