@@ -1916,6 +1916,35 @@
 </div>
   
 <script>
+/* 禁用浏览器对PMS输入内容的历史记忆与自动填充 */
+(function disablePmsInputHistory() {
+  const apply = root => {
+    if (!root || !root.querySelectorAll) return;
+    if (root.matches && root.matches('input, textarea')) applyOne(root);
+    root.querySelectorAll('input, textarea').forEach(applyOne);
+    if (root.matches && root.matches('form')) root.setAttribute('autocomplete', 'off');
+    root.querySelectorAll('form').forEach(form => form.setAttribute('autocomplete', 'off'));
+  };
+  const applyOne = el => {
+    el.setAttribute('autocomplete', el.type === 'password' ? 'new-password' : 'off');
+    el.setAttribute('autocorrect', 'off');
+    el.setAttribute('autocapitalize', 'off');
+    el.setAttribute('spellcheck', 'false');
+    el.removeAttribute('list');
+  };
+  const start = () => {
+    apply(document);
+    new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node.nodeType === 1) apply(node);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+})();
 
 function getNowStr() {
   return new Date().toLocaleString('sv-SE', {
