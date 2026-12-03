@@ -22,7 +22,20 @@ CREATE TABLE cafe_rentals (
   operator TEXT NOT NULL
 );
 
-CREATE TABLE finance_audit_events (
+CREATE TABLE cafe_rental_finance_events (
+  event_id TEXT PRIMARY KEY,
+  rental_id TEXT NOT NULL,
+  event_kind TEXT NOT NULL,
+  amount REAL NOT NULL DEFAULT 0,
+  deposit REAL NOT NULL DEFAULT 0,
+  channel TEXT NOT NULL DEFAULT '',
+  biz_date TEXT NOT NULL,
+  shift_name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  handover_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_cafe_rental_finance_shift ON cafe_rental_finance_events(biz_date,shift_name,handover_id);
+\nCREATE TABLE finance_audit_events (
   event_id TEXT PRIMARY KEY, ledger_id TEXT NOT NULL, event_kind TEXT NOT NULL,
   amount REAL NOT NULL DEFAULT 0, deposit REAL NOT NULL DEFAULT 0,
   biz_date TEXT NOT NULL DEFAULT '', shift_name TEXT NOT NULL DEFAULT '',
