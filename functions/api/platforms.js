@@ -72,7 +72,11 @@ export async function onRequestPost(context) {
     } else {
       return fail("不支持的线上平台操作");
     }
-    return jsonResp({ ok: true, platforms: await listPlatforms(db) });
+    const version = String(Date.now());
+    const updatedAt = new Date().toISOString();
+    await db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at")
+      .bind(JSON.stringify(version), updatedAt).run();
+    return jsonResp({ ok: true, platforms: await listPlatforms(db), version });
   } catch (error) {
     console.error("platforms api error", error);
     return fail("线上平台操作失败，请稍后重试", 500);
