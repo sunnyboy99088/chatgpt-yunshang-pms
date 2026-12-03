@@ -3272,7 +3272,8 @@ function switchReserveMode(mode) {
 
 function onResOnlinePlatformChange() {
   const plat = document.getElementById('resOnlinePlatform')?.value || '';
-  const orders = state.onlineOrders.filter(o => o.platform === plat && !o.used);
+  const currentRoomId = document.getElementById('resRoomId')?.value || '';
+  const orders = state.onlineOrders.filter(o => o.platform === plat && Number(o.status || 0) === 0 && !o.used && (!o.reservedRoom || o.reservedRoom === currentRoomId));
   const sel = document.getElementById('resOnlineOrderSelect');
   const btn = document.getElementById('resSubmitBtn');
 
@@ -3346,7 +3347,7 @@ async function submitReservation() {
   if (mode === 'offline' && !channel) { showToast('请先在系统设置中添加并启用线下收款渠道', 'error'); return; }
   if (mode === 'online') {
     const ord = state.onlineOrders.find(o => o.orderNo === orderNo);
-    if (!ord || ord.used || (ord.reservedRoom && ord.reservedRoom !== roomId)) { showToast('请选择有效且未被其他房间预订的线上订单', 'error'); return; }
+    if (!ord || ord.used || Number(ord.status || 0) !== 0 || (ord.reservedRoom && ord.reservedRoom !== roomId)) { showToast('请选择有效、未取消且未被其他房间预订的线上订单', 'error'); return; }
   }
   const btn = document.querySelector('#reserveModal .modal-footer button.btn-primary');
   if (btn) { btn.disabled = true; btn.textContent = '正在提交预订…'; }
@@ -3522,7 +3523,8 @@ function recalcCheckInFee() {
 
 function onOnlinePlatformChange() {
   const plat = document.getElementById('ciOnlinePlatform').value;
-  const orders = state.onlineOrders.filter(o => o.platform === plat);
+  const currentRoomId = document.getElementById('ciRoomId')?.value || '';
+  const orders = state.onlineOrders.filter(o => o.platform === plat && Number(o.status || 0) === 0 && !o.used && (!o.reservedRoom || o.reservedRoom === currentRoomId));
   const sel = document.getElementById('ciOnlineOrderSelect');
   if (!orders.length) {
     sel.innerHTML = '<option value="">该平台暂无未入住订单</option>';
@@ -3559,7 +3561,7 @@ function onSelectPlatformOrder() {
   }
 
   const alreadyInRoom = state.rooms.find(r => r.status === 'occupied' && r.stay?.orderNo === ord.orderNo);
-  if (ord.used || alreadyInRoom) {
+  if (ord.used || Number(ord.status || 0) !== 0 || (ord.reservedRoom && ord.reservedRoom !== document.getElementById('ciRoomId')?.value) || alreadyInRoom) {
     warnBox.style.display = 'block';
     warnBox.textContent = `防重复入住拦截：订单【${ord.orderNo}】已在【${ord.usedRoom || alreadyInRoom.id}房】办理过入住（即使平台未点确认也禁止重复核销）。`;
     btn.disabled = true;
