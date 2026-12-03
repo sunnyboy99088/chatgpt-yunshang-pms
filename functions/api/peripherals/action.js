@@ -70,7 +70,7 @@ export async function onRequestPost(c){
    if(!manager)return fail("仅主管及超级管理员可送修",403);if(!p||!Number.isInteger(qty)||qty<1)return fail("外设或数量无效");const fault=txt(b.fault,500),contact=txt(b.contact,200),address=txt(b.address,300);if(!fault||!contact||!address)return fail("送修资料不完整");const s=await db.prepare("UPDATE peripherals SET available=available-?1,repair=repair+?1 WHERE id=?2 AND available>=?1").bind(qty,id).run();if(s.meta.changes!==1)return fail("可借库存不足",409);const iid=`PI${crypto.randomUUID().replace(/-/g,"")}`;try{await db.batch([db.prepare(`INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,fault,contact,address,status,created_time,operator) VALUES(?1,'repair',?2,?3,?4,?5,?6,?7,'pending',?8,?9)`).bind(iid,id,p.name,qty,fault,contact,address,at,u.displayName),log(p.name,`送返厂维修（${fault}）`,0,p.total),audit(action,p.name,qty,{incidentId:iid})]);}catch(err){await db.prepare("UPDATE peripherals SET available=available+?1,repair=MAX(0,repair-?1) WHERE id=?2").bind(qty,id).run().catch(()=>{});throw err;}return jsonResp({ok:true,incidentId:iid});
   }
   if(["damage_repair","damage_to_repair","finish_repair"].includes(action)){
-   if(action!=="finish_repair"&&!manager)return fail("仅主管及超级管理员可处理维修",403);
+   if(!manager)return fail("仅主管及超级管理员可处理维修",403);
    const iid=txt(b.incidentId,100),inc=await db.prepare("SELECT * FROM peripheral_incidents WHERE id=?1 AND status IN ('pending','repairing')").bind(iid).first();
    if(!inc)return fail("记录不存在或已处理",404);
    const pp=await db.prepare("SELECT * FROM peripherals WHERE id=?1").bind(inc.peri_id).first();if(!pp)return fail("外设不存在",404);
@@ -131,6 +131,7 @@ export async function onRequestPost(c){
    await db.batch([log(p.name,"删除外设（已下架且库存为0）",0,0),audit(action,p.name,0,{deleted:true}),db.prepare("DELETE FROM peripherals WHERE id=?1 AND active=0 AND total=0").bind(id)]);return jsonResp({ok:true,deleted:true});
   }
   if(action==="shelf"){
+   if(!manager)return fail("仅主管及超级管理员可执行外设上下架",403);
    if(!p)return fail("外设不存在",404);const active=b.active?1:0;await db.prepare("UPDATE peripherals SET active=?1,updated_at=?2 WHERE id=?3").bind(active,at,id).run();await db.batch([log(p.name,active?"重新上架":"下架外设",0,p.total),audit(action,p.name,0,{active})]);return jsonResp({ok:true,active:Boolean(active)});
   }
   return fail("暂不支持该外设操作");
