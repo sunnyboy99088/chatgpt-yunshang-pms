@@ -342,3 +342,8 @@ CREATE TRIGGER trg_peripheral_logs_no_update BEFORE UPDATE ON peripheral_logs BE
 CREATE TRIGGER trg_stay_time_corrections_no_delete BEFORE DELETE ON stay_time_corrections BEGIN SELECT RAISE(ABORT, 'stay time corrections are append-only'); END;
 
 CREATE TRIGGER trg_stay_time_corrections_no_update BEFORE UPDATE ON stay_time_corrections BEGIN SELECT RAISE(ABORT, 'stay time corrections are append-only'); END;
+CREATE TRIGGER trg_inventory_events_sync_version AFTER INSERT ON inventory_audit_events BEGIN
+  INSERT INTO system_config(cfg_key,cfg_value,updated_at)
+  VALUES('syncVersion', json_quote(CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)), strftime('%Y-%m-%d %H:%M:%S','now'))
+  ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value, updated_at=excluded.updated_at;
+END;
