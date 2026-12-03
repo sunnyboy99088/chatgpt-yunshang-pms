@@ -482,7 +482,14 @@ export async function onRequestPost(context) {
     if (oversizedImage) {
       return jsonResp({ ok: false, error: `外设“${oversizedImage.name || oversizedImage.id}”的图片超过500KB，请重新上传压缩图片。` }, 413);
     }
+    const existingOfflineChannels = await db.prepare("SELECT id FROM payment_channels WHERE channel_type='offline'").all();
+    const desiredOfflineChannelIds = new Set((Array.isArray(st.offlineChannels) ? st.offlineChannels : []).map((c, i) => String(c.id ?? `offline_${i}`)));
     const statements = [];
+    for (const oldChannel of (existingOfflineChannels.results || [])) {
+      if (!desiredOfflineChannelIds.has(String(oldChannel.id))) {
+        statements.push(db.prepare("DELETE FROM payment_channels WHERE id=?1 AND channel_type='offline'").bind(String(oldChannel.id)));
+      }
+    }
 
     statements.push(
       db.prepare("INSERT OR REPLACE INTO system_config (cfg_key, cfg_value, updated_at) VALUES (?1, ?2, ?3)")
