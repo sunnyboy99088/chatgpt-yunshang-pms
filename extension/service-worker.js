@@ -12,7 +12,7 @@ chrome.alarms.onAlarm.addListener(async alarm => {
   const s = await settings();
   if (!s.enabled) return;
   const tabs = await chrome.tabs.query({ url: [
-    "https://me.meituan.com/*", "https://eb.meituan.com/*", "https://ebooking.ctrip.com/*"
+    "https://*.meituan.com/*", "https://ebooking.ctrip.com/*"
   ] });
   for (const tab of tabs) {
     const platform = String(tab.url || "").includes("ebooking.ctrip.com") ? "ctrip" : "meituan";
@@ -30,10 +30,11 @@ async function syncOrders(payload) {
   if (!s.enabled) return { ok:false, skipped:true, error:"自动同步已暂停" };
   const platform = payload?.platform;
   const orders = Array.isArray(payload?.orders) ? payload.orders.slice(0, platform === "ctrip" ? 20 : 10) : [];
-  if (!orders.length) return { ok:false, skipped:true, error:"当前响应没有可同步订单" };
+  await chrome.storage.local.set({ lastCaptureAt:Date.now(), lastCapturePlatform:platform || "unknown", lastCaptureCount:orders.length, lastSyncError:"" });
+  if (!orders.length) { const error = "已捕获订单列表响应，但列表为空或字段结构未匹配"; await chrome.storage.local.set({ lastSyncError:error, lastSyncErrorAt:Date.now() }); return { ok:false, skipped:true, error }; }
   const isCtrip = platform === "ctrip";
   const key = isCtrip ? s.ctripKey : s.meituanKey;
-  if (!key) return { ok:false, error:isCtrip ? "尚未配置携程同步密钥" : "尚未配置美团同步密钥" };
+  if (!key) { const error = isCtrip ? "尚未配置携程同步密钥" : "尚未配置美团同步密钥"; await chrome.storage.local.set({ lastSyncError:error, lastSyncErrorAt:Date.now() }); return { ok:false, error }; }
   const base = String(s.pmsBaseUrl || DEFAULTS.pmsBaseUrl).replace(/\/+$/, "");
   const endpoint = base + (isCtrip ? "/api/sync/ctrip" : "/api/sync/meituan");
   const response = await fetch(endpoint, {
@@ -42,7 +43,7 @@ async function syncOrders(payload) {
     body:JSON.stringify({ orders })
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok || !result.ok) throw new Error(result.error || `PMS同步失败（HTTP ${response.status}）`);
-  await chrome.storage.local.set({ lastSyncAt:Date.now(), lastSyncPlatform:platform, lastSyncCount:result.syncedCount || 0, lastSyncError:"" });
+  if (!response.ok || !result.ok) { const error = result.error || `PMS同步失败（HTTP ${response.status}）`; await chrome.storage.local.set({ lastSyncError:error, lastSyncErrorAt:Date.now() }); throw new Error(error); }
+  await chrome.storage.local.set({ lastSyncAt:Date.now(), lastSyncPlatform:platform, lastSyncCount:result.syncedCount || 0, lastSyncError:"", lastSyncErrorAt:0 });
   return result;
 }
