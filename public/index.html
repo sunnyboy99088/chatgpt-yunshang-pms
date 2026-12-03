@@ -45,6 +45,7 @@
 
   /* 表单控件规范：字号 >= 16px 防手机自动放大，高度约 40px */
   input[type="text"],
+  input[type="tel"],
   input[type="password"],
   input[type="number"],
   input[type="date"],
@@ -65,6 +66,7 @@
   }
 
   input[type="text"],
+  input[type="tel"],
   input[type="password"],
   input[type="number"],
   input[type="date"],
@@ -5314,6 +5316,13 @@ function recalcCafeMultiSummary() {
 }
 
 // 18位中国居民身份证真伪核验（省级/地市行政区划 + 出生日期与闰年/未来日期 + GB 11643-1999 校验码）
+// 身份证签发地址行政区划（省/市/县区，静态数据，不依赖外部接口）
+window.__PMS_IDCARD_AREA_MAP = window.__PMS_IDCARD_AREA_MAP || {};
+fetch('/idcard-regions.json', { cache: 'force-cache' })
+  .then(response => response.ok ? response.json() : {})
+  .then(data => { window.__PMS_IDCARD_AREA_MAP = data || {}; })
+  .catch(() => {});
+  
 function verifyChineseIdCard18(idCard) {
   const s = (idCard || '').trim().toUpperCase();
   if (!/^\d{17}[\dX]$/.test(s)) {
@@ -5332,6 +5341,9 @@ function verifyChineseIdCard18(idCard) {
   const cityCode = s.slice(2, 4);
   const countyCode = s.slice(4, 6);
   const provName = provMap[provCode];
+  const areaDetail = window.__PMS_IDCARD_AREA_MAP?.[areaCode] || '';
+  const areaParts = areaDetail ? areaDetail.split('|') : [];
+  const areaText = areaParts.length === 3 ? `${areaParts[1]} · ${areaParts[2]}` : `${provName}（区县信息未收录）`;
   if (!provName) {
     return { valid: false, reason: `省级行政区划码（${provCode}）无效或不存在` };
   }
@@ -5369,7 +5381,7 @@ function verifyChineseIdCard18(idCard) {
   }
   const expected = checkCodes[sum % 11];
   if (s[17] !== expected) {
-    return { valid: false, reason: `校验码不匹配（第18位应为 ${expected}，实际为 ${s[17]}），假证/错号拦截` };
+    return { valid: false, reason: '身份证校验码不正确，请核对完整号码' };
   }
 
   const gender = (parseInt(s[16], 10) % 2 === 1) ? '男' : '女';
@@ -5380,7 +5392,7 @@ function verifyChineseIdCard18(idCard) {
   const ageText = age >= 0 ? ` · ${age}岁` : '';
   return {
     valid: true,
-    reason: `核验通过：${provName} · ${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')} · ${gender}${ageText}`
+    reason: `核验通过：${areaText} · ${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')} · ${gender}${ageText}`
   };
 }
 
@@ -5388,12 +5400,15 @@ function onIdCardInput(inputId, hintId, required = true) {
   const inputEl = document.getElementById(inputId);
   const hint = document.getElementById(hintId);
   if (!inputEl || !hint) return;
-  const val = inputEl.value.trim();
+  const val = inputEl.value.trim().toUpperCase();
   if (!val) {
     hint.className = 'alert-box alert-info';
-    hint.textContent = required
-      ? '请输入18位身份证号进行核验'
-      : '选填：填写后将自动核验区划、出生日期与校验码';
+    hint.textContent = required ? '请输入18位身份证号，完整输入后自动核验' : '选填：输入完整18位身份证号后自动核验';
+    return;
+  }
+  if (val.length < 18) {
+    hint.className = 'alert-box alert-info';
+    hint.textContent = `已输入 ${val.length}/18 位，输入完整后自动核验`;
     return;
   }
   const res = verifyChineseIdCard18(val);
@@ -5407,11 +5422,18 @@ function onIdCardInput(inputId, hintId, required = true) {
 }
   
 function onCafeIdCardInput() {
-  const val = document.getElementById('cafeIdCard').value.trim();
+  const input = document.getElementById('cafeIdCard');
   const hint = document.getElementById('cafeIdVerifyHint');
+  if (!input || !hint) return;
+  const val = input.value.trim().toUpperCase();
   if (!val) {
     hint.className = 'alert-box alert-info';
-    hint.textContent = '请输入18位身份证号进行核验';
+    hint.textContent = '请输入18位身份证号，完整输入后自动核验';
+    return;
+  }
+  if (val.length < 18) {
+    hint.className = 'alert-box alert-info';
+    hint.textContent = `已输入 ${val.length}/18 位，输入完整后自动核验`;
     return;
   }
   const res = verifyChineseIdCard18(val);
