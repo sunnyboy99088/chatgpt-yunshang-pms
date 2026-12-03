@@ -119,6 +119,7 @@ export async function onRequestPost(context) {
     db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
       SELECT ?1,?2,'handover',?3,'',?4,?5,?6,?7,?8
       WHERE EXISTS(SELECT 1 FROM pms_active_shift WHERE id=1 AND shift_name=?9 AND business_date=?10)
+      AND changes()=?12
       AND (SELECT COUNT(*) FROM ledger_records WHERE id IN (SELECT value FROM json_each(?11)) AND locked=1)=?12`)
       .bind(operationId, key, operationRef, user.id, cashier, user.role, at, JSON.stringify(result), shift.shift_name, shift.business_date, idsJson, ids.length),
     db.prepare(`INSERT INTO shift_handover_records(handover_id,biz_date,shift_name,cashier_id,cashier_name,pms_by_channel_json,actual_by_channel_json,pms_offline_total,actual_offline_total,overage,shortage,channel_mismatch,locked_ledger_ids_json,ledger_count,deposit_net,deposit_held_balance,created_at)
