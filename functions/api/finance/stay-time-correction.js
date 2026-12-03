@@ -28,7 +28,10 @@ export async function onRequestPost(context){
    db.prepare(`INSERT INTO stay_time_corrections(correction_id,room_id,guest_name,old_checkin_time,old_checkout_time,new_checkout_time,reason,operator_id,operator_name,created_at)
     SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10 WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?2 AND status='occupied' AND stay_json=?11 AND updated_at=?12)`)
     .bind(correctionId,roomId,String(stay.guestName||''),String(stay.checkinTime),oldCheckout,newCheckout,reason,user.id,user.displayName,at,newJson,marker),
-   db.prepare("UPDATE rooms SET updated_at=?1 WHERE room_no=?2 AND status='occupied' AND updated_at=?3").bind(at,roomId,marker)
+   db.prepare("UPDATE rooms SET updated_at=?1 WHERE room_no=?2 AND status='occupied' AND updated_at=?3").bind(at,roomId,marker),
+   db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at)
+    SELECT 'syncVersion',?1,?2 WHERE EXISTS(SELECT 1 FROM stay_time_corrections WHERE correction_id=?3)
+    ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`).bind(JSON.stringify(String(Date.now())),at,correctionId)
   ]);
   const saved=await db.prepare('SELECT correction_id FROM stay_time_corrections WHERE correction_id=?1').bind(correctionId).first();
   if(!saved)return fail('房态已发生变化，退房时间未修正，请刷新后重试',409);
