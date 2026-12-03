@@ -110,7 +110,7 @@
       req.at = Date.now();
       this.addEventListener("load", () => {
         try {
-          const data = JSON.parse(this.responseText);
+          const data = this.responseType === 'json' ? this.response : JSON.parse(this.responseText);
           if (extract(req.platform, data)) lastRequest[req.platform] = req;
           emit(req.platform, data);
         } catch {}
