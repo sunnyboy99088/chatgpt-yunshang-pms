@@ -109,47 +109,46 @@ export async function onRequestPost(context) {
   const syncVersion = String(Date.now());
   const result = { roomId, stay, ledger, orderNo: order?.order_no || "", businessDate: shift.business_date, shift: shift.shift_name, version: syncVersion };
   const marker = `reserve:${key}`;
-  const claim = await db.prepare("UPDATE rooms SET status='reserved',stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='free' AND stay_json IS NULL")
-    .bind(JSON.stringify(stay), marker, roomId).run();
-  if (Number(claim?.meta?.changes || 0) !== 1) return fail("房间状态已发生变化，请刷新后重试", 409);
-
-  let orderClaimed = false;
+  const statements = [
+    db.prepare("UPDATE rooms SET status='reserved',stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='free' AND stay_json IS NULL")
+      .bind(JSON.stringify(stay), marker, roomId)
+  ];
+  if (order) {
+    statements.push(db.prepare("UPDATE online_orders SET reserved_room=?1,updated_at=?2 WHERE order_no=?3 AND used=0 AND status=0 AND (reserved_room='' OR reserved_room=?1)")
+      .bind(roomId, createdAt, order.order_no));
+  }
+  if (ledger) {
+    statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
+      SELECT ?1,?2,?3,?4,?5,?6,?7,'offline',?8,'reserve',?9,?10,?11,?12,?13,'pending',0
+      WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?14 AND status='reserved' AND updated_at=?15)
+      ${order ? "AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?16 AND reserved_room=?14 AND used=0 AND status=0 AND updated_at=?17)" : ""}`)
+      .bind(...(order
+        ? [ledgerId, shift.business_date, now.time, shift.shift_name, roomId, guestName, idCard, channel, ledger.desc, ledger.stdFee, fee, deposit, cashier, roomId, marker, order.order_no, createdAt]
+        : [ledgerId, shift.business_date, now.time, shift.shift_name, roomId, guestName, idCard, channel, ledger.desc, ledger.stdFee, fee, deposit, cashier, roomId, marker])));
+    statements.push(db.prepare(`INSERT INTO finance_audit_events(event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
+      SELECT ?1,?2,'reservation_prepaid',?3,?4,?5,?6,?7,?8,?9,?10,?11
+      WHERE EXISTS(SELECT 1 FROM ledger_records WHERE id=?2)`)
+      .bind(`finance:${ledgerId}`, ledgerId, fee, deposit, shift.business_date, shift.shift_name, user.id, user.displayName, user.role, createdAt, JSON.stringify({ roomId, arriveDate, days })));
+  }
+  statements.push(db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) SELECT 'syncVersion',?1,?2 WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?3 AND status='reserved' AND updated_at=?4)")
+    .bind(JSON.stringify(syncVersion), createdAt, roomId, marker));
+  const ledgerGate = ledger ? "AND EXISTS(SELECT 1 FROM ledger_records WHERE id=?11)" : "";
+  const orderGate = order ? "AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?12 AND reserved_room=?4 AND used=0 AND status=0 AND updated_at=?13)" : "";
+  statements.push(db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
+    SELECT ?1,?2,CASE WHEN EXISTS(SELECT 1 FROM rooms WHERE room_no=?4 AND status='reserved' AND updated_at=?10) ${ledgerGate} ${orderGate} THEN 'reservation' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9`)
+    .bind(...(order
+      ? [operationId, key, ledgerId || `NO_LEDGER_${key}`, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result), marker, ...(ledger ? [ledgerId] : []), order.order_no, createdAt]
+      : [operationId, key, ledgerId || `NO_LEDGER_${key}`, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result), marker, ...(ledger ? [ledgerId] : [])])));
   try {
-    if (order) {
-      const reserved = await db.prepare("UPDATE online_orders SET reserved_room=?1,updated_at=?2 WHERE order_no=?3 AND used=0 AND status=0 AND (reserved_room='' OR reserved_room=?1)")
-        .bind(roomId, createdAt, order.order_no).run();
-      if (Number(reserved?.meta?.changes || 0) !== 1) throw new Error("线上订单已被其他房间预订");
-      orderClaimed = true;
-    }
-    const statements = [
-      db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
-        SELECT ?1,?2,'reservation',?3,?4,?5,?6,?7,?8,?9 WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?4 AND status='reserved' AND updated_at=?10)`)
-        .bind(operationId, key, ledgerId || `NO_LEDGER_${key}`, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result), marker),
-      db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at")
-        .bind(JSON.stringify(syncVersion), createdAt)
-    ];
-    if (ledger) {
-      statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
-        SELECT ?1,?2,?3,?4,?5,?6,?7,'offline',?8,'reserve',?9,?10,?11,?12,?13,'pending',0
-        WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?14 AND status='reserved' AND updated_at=?15)`)
-        .bind(ledgerId, shift.business_date, now.time, shift.shift_name, roomId, guestName, idCard, channel, ledger.desc, ledger.stdFee, fee, deposit, cashier, roomId, marker));
-      statements.push(db.prepare(`INSERT INTO finance_audit_events(event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
-        SELECT ?1,?2,'reservation_prepaid',?3,?4,?5,?6,?7,?8,?9,?10,?11 WHERE EXISTS(SELECT 1 FROM ledger_records WHERE id=?2)`)
-        .bind(`finance:${ledgerId}`, ledgerId, fee, deposit, shift.business_date, shift.shift_name, user.id, user.displayName, user.role, createdAt, JSON.stringify({ roomId, arriveDate, days })));
-    }
     await db.batch(statements);
     const committed = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
-    if (!committed) throw new Error("预订业务记录未提交");
+    if (!committed || committed.operation_type !== "reservation") return fail("房间或线上订单状态已发生变化，预订未完成，请刷新后重试", 409);
     let saved = {}; try { saved = JSON.parse(committed.result_json || "{}"); } catch {}
     return jsonResp({ ok: true, ...saved });
   } catch (err) {
-    await db.prepare("UPDATE rooms SET status='free',stay_json=NULL,updated_at=?1 WHERE room_no=?2 AND status='reserved' AND updated_at=?3")
-      .bind(createdAt, roomId, marker).run().catch(() => {});
-    if (orderClaimed && order) await db.prepare("UPDATE online_orders SET reserved_room=?1,updated_at=?2 WHERE order_no=?3 AND reserved_room=?4")
-      .bind(String(order.reserved_room || ""), String(order.updated_at || ""), order.order_no, roomId).run().catch(() => {});
     const replay = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(() => null);
-    if (replay) { let x = {}; try { x = JSON.parse(replay.result_json || "{}"); } catch {} return jsonResp({ ok: true, replay: true, ...x }); }
+    if (replay?.operation_type === "reservation") { let x = {}; try { x = JSON.parse(replay.result_json || "{}"); } catch {} return jsonResp({ ok: true, replay: true, ...x }); }
     console.error("服务端创建预订失败", err);
-    return fail("预订未完成，请刷新房态确认后重试", 409);
+    return fail("预订未完成，所有房态、订单和财务数据均已回滚，请刷新后重试", 409);
   }
 }
