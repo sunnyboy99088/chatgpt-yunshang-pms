@@ -17,7 +17,7 @@ async function getShiftSummary(db, shift) {
     db.prepare("SELECT channel,fee FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline' AND fee<>0").bind(shift.business_date, shift.shift_name).all(),
     db.prepare("SELECT name FROM payment_channels WHERE channel_type='offline' ORDER BY sort_order,name").all(),
     // 押金留存余额按所有在住客人的当前押金计算，跨班自然承接，不重复记为收入。
-    db.prepare("SELECT COALESCE(SUM(CASE WHEN json_valid(stay_json) THEN CAST(json_extract(stay_json,'$.deposit') AS REAL) ELSE 0 END),0) AS total FROM rooms WHERE status='occupied' AND stay_json IS NOT NULL").first()
+    db.prepare("SELECT COALESCE(SUM(CASE WHEN json_valid(stay_json) THEN CAST(json_extract(stay_json,'$.deposit') AS REAL) ELSE 0 END),0) AS total FROM rooms WHERE status IN ('occupied','reserved') AND stay_json IS NOT NULL").first()
   ]);
   const ledgers = ledgerRows.results || [];
   const cashLedgers = cashRows.results || [];
