@@ -5396,11 +5396,36 @@ function verifyChineseIdCard18(idCard) {
   };
 }
 
+function sanitizeChineseIdCardInput(inputEl) {
+  if (!inputEl) return '';
+  const raw = String(inputEl.value || '');
+  const caret = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : raw.length;
+  function normalize(value) {
+    let result = '';
+    for (const char of String(value).toUpperCase()) {
+      if (result.length < 17) {
+        if (/^[0-9]$/.test(char)) result += char;
+      } else if (result.length === 17 && /^[0-9X]$/.test(char)) {
+        result += char;
+      }
+      if (result.length >= 18) break;
+    }
+    return result;
+  }
+  const cleaned = normalize(raw);
+  if (cleaned !== raw) {
+    const nextCaret = normalize(raw.slice(0, caret)).length;
+    inputEl.value = cleaned;
+    try { inputEl.setSelectionRange(nextCaret, nextCaret); } catch (_) {}
+  }
+  return cleaned;
+}
+
 function onIdCardInput(inputId, hintId, required = true) {
   const inputEl = document.getElementById(inputId);
   const hint = document.getElementById(hintId);
   if (!inputEl || !hint) return;
-  const val = inputEl.value.trim().toUpperCase();
+  const val = sanitizeChineseIdCardInput(inputEl).trim();
   if (!val) {
     hint.className = 'alert-box alert-info';
     hint.textContent = required ? '请输入18位身份证号，完整输入后自动核验' : '选填：输入完整18位身份证号后自动核验';
@@ -5425,7 +5450,7 @@ function onCafeIdCardInput() {
   const input = document.getElementById('cafeIdCard');
   const hint = document.getElementById('cafeIdVerifyHint');
   if (!input || !hint) return;
-  const val = input.value.trim().toUpperCase();
+  const val = sanitizeChineseIdCardInput(input).trim();
   if (!val) {
     hint.className = 'alert-box alert-info';
     hint.textContent = '请输入18位身份证号，完整输入后自动核验';
