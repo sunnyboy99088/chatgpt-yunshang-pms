@@ -41,8 +41,9 @@ export async function onRequestPost(context) {
   if (!Number.isInteger(requestedDays) || requestedDays < 1 || requestedDays > 30) return fail("预订天数必须为1至30天");
 
   const db = context.env.DB;
-  const prior = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+  const prior = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
   if (prior) {
+    if (prior.operation_type !== 'reservation') return fail("幂等请求编号已被其他业务使用，请刷新后重试",409);
     let result = {}; try { result = JSON.parse(prior.result_json || "{}"); } catch {}
     return jsonResp({ ok: true, replay: true, ...result });
   }
@@ -137,7 +138,7 @@ export async function onRequestPost(context) {
         .bind(`finance:${ledgerId}`, ledgerId, fee, deposit, shift.business_date, shift.shift_name, user.id, user.displayName, user.role, createdAt, JSON.stringify({ roomId, arriveDate, days })));
     }
     await db.batch(statements);
-    const committed = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+    const committed = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
     if (!committed) throw new Error("预订业务记录未提交");
     let saved = {}; try { saved = JSON.parse(committed.result_json || "{}"); } catch {}
     return jsonResp({ ok: true, ...saved });
@@ -146,7 +147,7 @@ export async function onRequestPost(context) {
       .bind(createdAt, roomId, marker).run().catch(() => {});
     if (orderClaimed && order) await db.prepare("UPDATE online_orders SET reserved_room=?1,updated_at=?2 WHERE order_no=?3 AND reserved_room=?4")
       .bind(String(order.reserved_room || ""), String(order.updated_at || ""), order.order_no, roomId).run().catch(() => {});
-    const replay = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(() => null);
+    const replay = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(() => null);
     if (replay) { let x = {}; try { x = JSON.parse(replay.result_json || "{}"); } catch {} return jsonResp({ ok: true, replay: true, ...x }); }
     console.error("服务端创建预订失败", err);
     return fail("预订未完成，请刷新房态确认后重试", 409);
