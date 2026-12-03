@@ -21,8 +21,9 @@ export async function onRequestPost(context) {
   const key = String(body?.idempotencyKey || "").trim();
   if (!roomId || !/^[A-Za-z0-9_-]{12,100}$/.test(key)) return fail("房间编号或幂等请求编号无效");
   const db = context.env.DB;
-  const prior = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+  const prior = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
   if (prior) {
+    if (prior.operation_type !== 'reservation_cancel') return fail("幂等请求编号已被其他业务使用，请刷新后重试",409);
     let result = {}; try { result = JSON.parse(prior.result_json || "{}"); } catch {}
     return jsonResp({ ok: true, replay: true, ...result });
   }
@@ -73,7 +74,7 @@ export async function onRequestPost(context) {
     } : null });
   } catch (err) {
     try { await db.prepare("UPDATE rooms SET status='reserved',stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='free' AND stay_json IS NULL").bind(room.stay_json, createdAt, roomId).run(); } catch (rollbackErr) { console.error("取消预订失败后的房态回滚失败", rollbackErr); }
-    const replay = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(() => null);
+    const replay = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(() => null);
     if (replay) { let data={}; try { data=JSON.parse(replay.result_json||"{}"); } catch {} return jsonResp({ok:true,replay:true,...data}); }
     console.error("服务端取消预订失败", err);
     return fail("取消预订未完成，请刷新房态后重试", 409);
