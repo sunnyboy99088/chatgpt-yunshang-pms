@@ -16,24 +16,27 @@ async function listTargets(db,user){
   return [...map.values()].sort((a,b)=>b.bizDate.localeCompare(a.bizDate)||a.shiftName.localeCompare(b.shiftName));
 }
 async function recalcClosedShift(db,bizDate,shiftName){
-  const handover=await db.prepare("SELECT actual_by_channel_json FROM shift_handover_records WHERE biz_date=?1 AND shift_name=?2").bind(bizDate,shiftName).first();
-  if(!handover)return;
-  const [rows,depositRow]=await Promise.all([
-    db.prepare("SELECT channel,SUM(fee) AS total FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline' AND fee<>0 GROUP BY channel").bind(bizDate,shiftName).all(),
-    db.prepare("SELECT COALESCE(SUM(deposit),0) AS total FROM ledger_records WHERE biz_date=?1 AND shift=?2").bind(bizDate,shiftName).first()
-  ]);
-  const pms={};(rows.results||[]).forEach(r=>pms[String(r.channel||'未指定')]=money(r.total||0));
-  const depositNet=money(Number(depositRow?.total||0));
-  const actual=parseJson(handover.actual_by_channel_json);
-  const names=new Set([...Object.keys(pms),...Object.keys(actual)]);
-  let pmsTotal=0,actualTotal=0;
-  for(const n of names){pmsTotal+=Number(pms[n]||0);actualTotal+=Number(actual[n]||0);}
-  const diff=money(actualTotal-pmsTotal);
-  const channelMismatch=[...names].some(n=>Math.abs(money(Number(actual[n]||0)-Number(pms[n]||0)))>0.009);
-  const allIds=await db.prepare('SELECT id FROM ledger_records WHERE biz_date=?1 AND shift=?2 ORDER BY biz_time,id').bind(bizDate,shiftName).all();
-  const ids=(allIds.results||[]).map(x=>x.id);
-  await db.prepare(`UPDATE shift_handover_records SET pms_by_channel_json=?1,pms_offline_total=?2,overage=?3,shortage=?4,channel_mismatch=?5,locked_ledger_ids_json=?6,ledger_count=?7,deposit_net=?8 WHERE biz_date=?9 AND shift_name=?10`)
-    .bind(JSON.stringify(pms),money(pmsTotal),Math.max(0,diff),Math.max(0,-diff),channelMismatch?1:0,JSON.stringify(ids),ids.length,depositNet,bizDate,shiftName).run();
+  // 一个营业班次允许多次交接；每张交接单只核算自己锁定的流水，不能把整班汇总覆盖到所有交接快照。
+  const handovers=await db.prepare("SELECT handover_id,actual_by_channel_json,locked_ledger_ids_json FROM shift_handover_records WHERE biz_date=?1 AND shift_name=?2 ORDER BY created_at,handover_id").bind(bizDate,shiftName).all();
+  for(const handover of (handovers.results||[])){
+    const ids=parseJson(handover.locked_ledger_ids_json);
+    if(!Array.isArray(ids)||ids.length===0) continue;
+    const idsJson=JSON.stringify(ids);
+    const [rows,depositRow]=await Promise.all([
+      db.prepare("SELECT channel,SUM(fee) AS total FROM ledger_records WHERE id IN (SELECT value FROM json_each(?1)) AND receipt_biz_date=?2 AND receipt_shift=?3 AND pay_mode='offline' AND fee<>0 GROUP BY channel").bind(idsJson,bizDate,shiftName).all(),
+      db.prepare("SELECT COALESCE(SUM(deposit),0) AS total FROM ledger_records WHERE id IN (SELECT value FROM json_each(?1)) AND biz_date=?2 AND shift=?3").bind(idsJson,bizDate,shiftName).first()
+    ]);
+    const pms={};(rows.results||[]).forEach(r=>pms[String(r.channel||'未指定')]=money(r.total||0));
+    const depositNet=money(Number(depositRow?.total||0));
+    const actual=parseJson(handover.actual_by_channel_json);
+    const names=new Set([...Object.keys(pms),...Object.keys(actual)]);
+    let pmsTotal=0,actualTotal=0;
+    for(const n of names){pmsTotal+=Number(pms[n]||0);actualTotal+=Number(actual[n]||0);}
+    const diff=money(actualTotal-pmsTotal);
+    const channelMismatch=[...names].some(n=>Math.abs(money(Number(actual[n]||0)-Number(pms[n]||0)))>0.009);
+    await db.prepare(`UPDATE shift_handover_records SET pms_by_channel_json=?1,pms_offline_total=?2,overage=?3,shortage=?4,channel_mismatch=?5,deposit_net=?6 WHERE handover_id=?7`)
+      .bind(JSON.stringify(pms),money(pmsTotal),Math.max(0,diff),Math.max(0,-diff),channelMismatch?1:0,depositNet,handover.handover_id).run();
+  }
 }
 
 export async function onRequestGet(context){
