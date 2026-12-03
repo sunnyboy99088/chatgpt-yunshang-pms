@@ -6240,69 +6240,84 @@ function addOfflineChannel() {
   persistSettingsState();
 }
 
-function movePeriCategory(idx, delta) {
-  if (!['admin','director'].includes(state.role)) return;
-  const target = idx + delta;
-  if (target < 0 || target >= state.peripheralCategories.length) return;
-  const temp = state.peripheralCategories[idx];
-  state.peripheralCategories[idx] = state.peripheralCategories[target];
-  state.peripheralCategories[target] = temp;
-  showToast('外设分类排序已更新', 'success');
-  renderSettingsPage();
-  persistSettingsState();
+async function callPeriCategoryAction(payload) {
+  const res = await fetch('/api/peripherals/categories', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || '外设分类保存失败');
+  if (data.version) __pmsDbVersion = data.version;
+  return data;
 }
 
-function renamePeriCategory(idx) {
+async function movePeriCategory(idx, delta) {
+  if (!['admin','director'].includes(state.role)) return;
+  const nextNames = [...state.peripheralCategories];
+  const target = idx + delta;
+  if (target < 0 || target >= nextNames.length) return;
+  [nextNames[idx], nextNames[target]] = [nextNames[target], nextNames[idx]];
+  try {
+    const data = await callPeriCategoryAction({ action: 'reorder', names: nextNames });
+    state.peripheralCategories = data.categories;
+    showToast('外设分类排序已更新', 'success');
+    renderAll();
+  } catch (e) { showToast(e.message || '分类排序失败', 'error'); }
+}
+
+async function renamePeriCategory(idx) {
   if (!['admin','director'].includes(state.role)) return;
   const oldCat = state.peripheralCategories[idx];
   const newCat = document.getElementById('periCatEdit_' + idx)?.value.trim();
-  if (!newCat) { showToast('分类名称不能为空', 'error'); return; }
+  if (!oldCat || !newCat) { showToast('分类名称不能为空', 'error'); return; }
   if (state.peripheralCategories.some((c, i) => i !== idx && c === newCat)) {
     showToast('该外设分类已存在', 'error');
     return;
   }
-  state.peripheralCategories[idx] = newCat;
-  state.peripherals.forEach(p => {
-    if (p.category === oldCat) p.category = newCat;
-  });
-  if (state.periCategoryFilter === oldCat) state.periCategoryFilter = newCat;
-  if (state.ciPeriCategoryFilter === oldCat) state.ciPeriCategoryFilter = newCat;
-  if (state.pmPeriCategoryFilter === oldCat) state.pmPeriCategoryFilter = newCat;
-  if (state.cafePeriCategoryFilter === oldCat) state.cafePeriCategoryFilter = newCat;
-  showToast(`外设分类【${oldCat}】已修改为【${newCat}】`, 'success');
-  renderSettingsPage();
-  persistSettingsState();
+  try {
+    const data = await callPeriCategoryAction({ action: 'rename', oldName: oldCat, newName: newCat });
+    state.peripheralCategories = data.categories;
+    state.peripherals.forEach(p => { if (p.category === oldCat) p.category = newCat; });
+    if (state.periCategoryFilter === oldCat) state.periCategoryFilter = newCat;
+    if (state.ciPeriCategoryFilter === oldCat) state.ciPeriCategoryFilter = newCat;
+    if (state.pmPeriCategoryFilter === oldCat) state.pmPeriCategoryFilter = newCat;
+    if (state.cafePeriCategoryFilter === oldCat) state.cafePeriCategoryFilter = newCat;
+    showToast(`外设分类【${oldCat}】已修改为【${newCat}】`, 'success');
+    renderAll();
+  } catch (e) { showToast(e.message || '分类修改失败', 'error'); }
 }
 
-function deletePeriCategory(idx) {
+async function deletePeriCategory(idx) {
   if (!['admin','director'].includes(state.role)) return;
   const cat = state.peripheralCategories[idx];
   if (!cat) return;
-  const inUse = state.peripherals.some(p => p.category === cat);
-  if (inUse) {
+  if (state.peripherals.some(p => p.category === cat)) {
     showToast(`分类【${cat}】下仍有外设台账，请先修改对应外设分类后再删除`, 'error');
     return;
   }
-  state.peripheralCategories.splice(idx, 1);
-  if (state.periCategoryFilter === cat) state.periCategoryFilter = 'ALL';
-  if (state.ciPeriCategoryFilter === cat) state.ciPeriCategoryFilter = 'ALL';
-  if (state.pmPeriCategoryFilter === cat) state.pmPeriCategoryFilter = 'ALL';
-  if (state.cafePeriCategoryFilter === cat) state.cafePeriCategoryFilter = 'ALL';
-  showToast(`已删除外设分类【${cat}】`, 'warn');
-  renderSettingsPage();
-  persistSettingsState();
+  try {
+    const data = await callPeriCategoryAction({ action: 'delete', name: cat });
+    state.peripheralCategories = data.categories;
+    if (state.periCategoryFilter === cat) state.periCategoryFilter = 'ALL';
+    if (state.ciPeriCategoryFilter === cat) state.ciPeriCategoryFilter = 'ALL';
+    if (state.pmPeriCategoryFilter === cat) state.pmPeriCategoryFilter = 'ALL';
+    if (state.cafePeriCategoryFilter === cat) state.cafePeriCategoryFilter = 'ALL';
+    showToast(`已删除外设分类【${cat}】`, 'warn');
+    renderAll();
+  } catch (e) { showToast(e.message || '分类删除失败', 'error'); }
 }
 
-function addPeriCategory() {
+async function addPeriCategory() {
   if (!['admin','director'].includes(state.role)) return;
   const name = document.getElementById('newPeriCategoryInput').value.trim();
   if (!name) { showToast('请输入外设分类名称', 'error'); return; }
   if (state.peripheralCategories.includes(name)) { showToast('该外设分类已存在', 'warn'); return; }
-  state.peripheralCategories.push(name);
-  document.getElementById('newPeriCategoryInput').value = '';
-  showToast(`已添加外设分类【${name}】`, 'success');
-  renderSettingsPage();
-  persistSettingsState();
+  try {
+    const data = await callPeriCategoryAction({ action: 'create', name });
+    state.peripheralCategories = data.categories;
+    document.getElementById('newPeriCategoryInput').value = '';
+    showToast(`已添加外设分类【${name}】`, 'success');
+    renderAll();
+  } catch (e) { showToast(e.message || '分类添加失败', 'error'); }
 }
 
 async function saveOtaPlatformAction(payload, successText) {
