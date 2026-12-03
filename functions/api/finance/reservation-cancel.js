@@ -63,10 +63,10 @@ export async function onRequestPost(context) {
   if(needsRefundLedger){
     const desc=`取消预订退还预收房费¥${fee}/押金¥${deposit}`;
     statements.push(db.prepare(`INSERT INTO ledger_records
-      (id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
-      SELECT ?1,?2,?3,?4,?5,?6,?7,'offline',?8,'reserve_cancel',?9,0,?10,?11,?12,'pending',0
+      (id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone)
+      SELECT ?1,?2,?3,?4,?5,?6,?7,'offline',?8,'reserve_cancel',?9,0,?10,?11,?12,'pending',0,?14
       WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?13)`)
-      .bind(ledgerId,shift.business_date,now.time,shift.shift_name,roomId,String(stay.guestName||""),String(stay.idCard||""),String(stay.channel||""),desc,-fee,-deposit,user.displayName,key));
+      .bind(ledgerId,shift.business_date,now.time,shift.shift_name,roomId,String(stay.guestName||""),String(stay.idCard||""),String(stay.channel||""),desc,-fee,-deposit,user.displayName,key,String(stay.phone||"")));
     statements.push(db.prepare(`INSERT INTO finance_audit_events
       (event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
       SELECT ?1,?2,'reservation_refund_posted',?3,?4,?5,?6,?7,?8,?9,?10,?11
