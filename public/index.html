@@ -3679,7 +3679,7 @@ async function submitCheckIn() {
     room.maxCheckInDays = 1;
     if (mode === 'online') {
       const ord = state.onlineOrders.find(o => o.orderNo === orderNo);
-      if (ord) { ord.used = true; ord.usedRoom = roomId; }
+      if (ord) { const booked = Math.max(1, Number(ord.bookedRooms || 1)); ord.redeemedRooms = Math.min(booked, Math.max(0, Number(ord.redeemedRooms || 0)) + 1); ord.used = ord.redeemedRooms >= booked; ord.usedRoom = ord.usedRoom ? `${ord.usedRoom}/${roomId}` : roomId; }
     }
     rentedPeris.forEach(item => {
       const p = state.peripherals.find(x => x.id === item.periId);
