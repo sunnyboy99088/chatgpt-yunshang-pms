@@ -32,6 +32,7 @@ export async function onRequestPost(context) {
   const checkoutTime = String(body?.checkoutTime || "").trim();
   if (!/^[A-Za-z0-9_-]{12,100}$/.test(key)) return fail("缺少有效的幂等请求编号");
   if (!roomId || !guestName || !idCard || !phone) return fail("入住人、证件号、电话和房间不能为空");
+  if (!/^1[3-9]\\d{9}$/.test(phone)) return fail("电话号码必须是有效的中国大陆11位手机号码");
   if (!["offline", "online"].includes(mode)) return fail("无效的收款方式");
   if (!Number.isFinite(deposit) || deposit < 0 || deposit > 100000) return fail("押金金额无效");
   if (!checkoutTime || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(checkoutTime)) return fail("预计退房时间格式无效");
