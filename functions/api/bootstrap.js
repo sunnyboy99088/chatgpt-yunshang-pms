@@ -485,9 +485,11 @@ export async function onRequestPost(context) {
     const existingOfflineChannels = await db.prepare("SELECT id FROM payment_channels WHERE channel_type='offline'").all();
     const desiredOfflineChannelIds = new Set((Array.isArray(st.offlineChannels) ? st.offlineChannels : []).map((c, i) => String(c.id ?? `offline_${i}`)));
     const statements = [];
-    for (const oldChannel of (existingOfflineChannels.results || [])) {
-      if (!desiredOfflineChannelIds.has(String(oldChannel.id))) {
-        statements.push(db.prepare("DELETE FROM payment_channels WHERE id=?1 AND channel_type='offline'").bind(String(oldChannel.id)));
+    if (Array.isArray(st.offlineChannels)) {
+      for (const oldChannel of (existingOfflineChannels.results || [])) {
+        if (!desiredOfflineChannelIds.has(String(oldChannel.id))) {
+          statements.push(db.prepare("DELETE FROM payment_channels WHERE id=?1 AND channel_type='offline'").bind(String(oldChannel.id)));
+        }
       }
     }
 
