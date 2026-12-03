@@ -11,27 +11,29 @@ export async function onRequestGet(context) {
   const raw = String(url.searchParams.get("q") || "").trim();
   if (!["name", "idCard", "phone"].includes(field)) return fail("无效的匹配字段");
   const q = field === "idCard" ? raw.toUpperCase() : raw;
-  const min = field === "name" ? 2 : field === "idCard" ? 4 : 4;
-  if (q.length < min) return jsonResp({ ok: true, records: [] });
+  if (field === "name" && q.length < 2) return jsonResp({ ok: true, records: [] });
+  if (field === "idCard" && !/^\\d{17}[\\dX]$/.test(q)) return jsonResp({ ok: true, records: [] });
+  if (field === "phone" && !/^1[3-9]\\d{9}$/.test(q)) return jsonResp({ ok: true, records: [] });
 
   const column = field === "name" ? "guest_name" : field === "idCard" ? "id_card" : "phone";
-  const like = `%${q}%`;
+  const predicate = field === "name" ? `${column} LIKE ?1` : `${column} = ?1`;
+  const value = field === "name" ? `%${q}%` : q;
   const db = context.env.DB;
   try {
     const [ledger, orders, rentals, rooms] = await Promise.all([
       db.prepare(`SELECT guest_name AS guestName,id_card AS idCard,phone,biz_time AS updatedAt,'财务流水' AS source
-        FROM ledger_records WHERE ${column} LIKE ?1 ORDER BY biz_date DESC,biz_time DESC LIMIT 40`).bind(like).all(),
+        FROM ledger_records WHERE ${predicate} ORDER BY biz_date DESC,biz_time DESC LIMIT 40`).bind(value).all(),
       db.prepare(`SELECT guest_name AS guestName,id_card AS idCard,phone,updated_at AS updatedAt,'线上订单' AS source
-        FROM online_orders WHERE ${column} LIKE ?1 ORDER BY updated_at DESC,created_at DESC LIMIT 40`).bind(like).all(),
+        FROM online_orders WHERE ${predicate} ORDER BY updated_at DESC,created_at DESC LIMIT 40`).bind(value).all(),
       db.prepare(`SELECT guest_name AS guestName,id_card AS idCard,phone,rent_time AS updatedAt,'网吧租赁' AS source
-        FROM cafe_rentals WHERE ${column} LIKE ?1 ORDER BY rent_time DESC LIMIT 40`).bind(like).all(),
+        FROM cafe_rentals WHERE ${predicate} ORDER BY rent_time DESC LIMIT 40`).bind(value).all(),
       db.prepare(`SELECT json_extract(stay_json,'$.guestName') AS guestName,
           json_extract(stay_json,'$.idCard') AS idCard,
           json_extract(stay_json,'$.phone') AS phone,
           updated_at AS updatedAt,'当前房间入住' AS source
         FROM rooms WHERE stay_json IS NOT NULL AND json_valid(stay_json)
           AND json_extract(stay_json,'$.${field === "name" ? "guestName" : field === "idCard" ? "idCard" : "phone"}') LIKE ?1
-        ORDER BY updated_at DESC LIMIT 40`).bind(like).all()
+        ORDER BY updated_at DESC LIMIT 40`).bind(value).all()
     ]);
 
     const merged = [];
