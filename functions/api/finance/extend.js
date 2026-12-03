@@ -33,7 +33,7 @@ export async function onRequestPost(context){
  }else{
    const orderNo=String(body?.orderNo||"").trim();if(!orderNo)return fail("线上续住必须选择平台订单");
    order=await db.prepare("SELECT * FROM online_orders WHERE order_no=?1").bind(orderNo).first();
-   if(!order||Number(order.used)!==0)return fail("线上续住订单不存在或已核销",409);
+   if(!order||Number(order.used)!==0||Number(order.status)!==0||String(order.reserved_room||""))return fail("线上续住订单不存在、已取消、已核销或已被预订",409);
    channel=String(body?.platform||"").trim();if(channel!==String(order.platform))return fail("订单平台与所选平台不一致",409);
    if(days!==Math.max(1,Math.min(30,Number(order.days)||1)))return fail("续住天数与平台订单不一致",409);
    fee=money(Number(order.bottom_price));stdFee=money(Number(room.default_day_price)*days);
@@ -48,7 +48,7 @@ export async function onRequestPost(context){
  if(Number(claim?.meta?.changes||0)!==1)return fail("房间入住信息已发生变化，请刷新后重试",409);
  let orderClaimed=false;
  try{
-   if(order){const u=await db.prepare("UPDATE online_orders SET used=1,used_room=?1 WHERE order_no=?2 AND used=0").bind(`${roomId}(续住)`,order.order_no).run();if(Number(u?.meta?.changes||0)!==1)throw new Error("线上订单已被其他操作核销");orderClaimed=true;}
+   if(order){const u=await db.prepare("UPDATE online_orders SET used=1,used_room=?1 WHERE order_no=?2 AND used=0 AND status=0 AND reserved_room=''").bind(`${roomId}(续住)`,order.order_no).run();if(Number(u?.meta?.changes||0)!==1)throw new Error("线上订单已被其他操作核销");orderClaimed=true;}
    await db.batch([
     db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json) VALUES(?1,?2,'extend',?3,?4,?5,?6,?7,?8,?9)`).bind(operationId,key,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result)),
     db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'extend',?10,?11,?12,0,?13,?14,0)`).bind(ledgerId,shift.business_date,now.time,shift.shift_name,roomId,ledger.guestName,ledger.idCard,mode,channel,ledger.desc,stdFee,fee,user.displayName,ledger.auditStatus),
