@@ -81,10 +81,10 @@ export async function onRequestPost(context) {
     statements.push(db.prepare(`UPDATE peripherals SET available=available+?1 WHERE id=?2 AND EXISTS(
       SELECT 1 FROM rooms WHERE room_no=?3 AND status='cleaning' AND updated_at=?4 AND stay_json IS NULL)`)
       .bind(Number(item.qty), String(item.periId), roomId, marker));
-    statements.push(db.prepare(`INSERT OR IGNORE INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator)
-      SELECT ?1,'borrow',?2,'酒店',?3,?4,?5,'退房归还',?6,0,0,?7
-      WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?8 AND status='cleaning' AND updated_at=?9 AND stay_json IS NULL)`)
-      .bind(`PB${key}_${index}`, createdAt, `${roomId}房`, String(stay.guestName), String(item.name), Number(item.qty), user.displayName, roomId, marker));
+    statements.push(db.prepare(`INSERT OR IGNORE INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator,peri_id)
+      SELECT ?1,'borrow',?2,'酒店',?3,?4,?5,'退房归还',?6,0,0,?7,?8
+      WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?9 AND status='cleaning' AND updated_at=?10 AND stay_json IS NULL)`)
+      .bind(`PB${key}_${index}`, createdAt, `${roomId}房`, String(stay.guestName), String(item.name), Number(item.qty), user.displayName, String(item.periId), roomId, marker));
     statements.push(db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json)
       SELECT ?1,'checkout_return',?2,?3,?4,?5,?6,?7,?8,?9,?10
       WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?11 AND status='cleaning' AND updated_at=?12 AND stay_json IS NULL)`)
