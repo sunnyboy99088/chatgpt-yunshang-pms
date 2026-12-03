@@ -85,8 +85,8 @@ export async function onRequestPost(context) {
     db.prepare("UPDATE rooms SET status='occupied',stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='free' AND stay_json IS NULL").bind(newStayJson,oldMarker,newRoomId)
   ];
   if (diffAmount!==0) {
-    statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
-      SELECT ?1,?2,?3,?4,?5,?6,?7,'offline',?8,?9,?10,?11,?12,0,?13,?14,0
+    statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone)
+      SELECT ?1,?2,?3,?4,?5,?6,?7,'offline',?8,?9,?10,?11,?12,0,?13,?14,0,json_extract((SELECT stay_json FROM rooms WHERE room_no=?5),'$.phone')
       WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?15 AND status='cleaning' AND updated_at=?16)
       AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?17 AND status='occupied' AND updated_at=?16)`)
       .bind(ledgerId,shift.business_date,now.time,shift.shift_name,newRoomId,String(stay.guestName||""),String(stay.idCard||""),channel,diffAmount>0?"swap_up":"swap_down",description,Math.abs(diffAmount),diffAmount,user.displayName,auditStatus,oldRoomId,oldMarker,newRoomId));
