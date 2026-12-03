@@ -184,34 +184,48 @@ export async function onRequestPost(c){
    const pp=await db.prepare("SELECT * FROM peripherals WHERE id=?1").bind(inc.peri_id).first();if(!pp)return fail("外设不存在",404);
    if(action==="damage_to_repair"){
     if(inc.incident_type!=="damage")return fail("只有报损记录可以转入返厂维修",409);
-    const fault=txt(b.fault||inc.fault,500),contact=txt(b.contact,200),address=txt(b.address,300);if(!fault||!contact||!address)return fail("返厂资料不完整");
-    const claim=await db.prepare("UPDATE peripheral_incidents SET status='transferring',handle_note=?1 WHERE id=?2 AND incident_type='damage' AND status='pending'").bind(fault,iid).run();if(Number(claim?.meta?.changes||0)!==1)return fail("报损记录已被其他操作处理",409);
-    const stock=await db.prepare("UPDATE peripherals SET repair=repair+?1,damaged=damaged-?1,updated_at=?2 WHERE id=?3 AND damaged>=?1").bind(num(inc.qty),at,inc.peri_id).run();
-    if(Number(stock?.meta?.changes||0)!==1){await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='transferring'").bind(iid).run().catch(()=>{});return fail("待处理报损库存不足，已阻止转返厂，请先核对库存",409);}
-    const newId=`PI${crypto.randomUUID().replace(/-/g,"")}`;
-    try{await db.batch([db.prepare("UPDATE peripheral_incidents SET status='transferred' WHERE id=?1 AND status='transferring'").bind(iid),db.prepare(`INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,fault,contact,address,status,created_time,operator) VALUES(?1,'repair',?2,?3,?4,?5,?6,?7,'pending',?8,?9)`).bind(newId,inc.peri_id,inc.peri_name,inc.qty,fault,contact,address,at,u.displayName),log(pp.name,`报损转返厂维修（${inc.peri_name}）`,0,pp.total),audit(action,pp.name,num(inc.qty),{incidentId:iid,newIncidentId:newId})]);}
-    catch(err){await db.prepare("UPDATE peripherals SET repair=repair-?1,damaged=damaged+?1,updated_at=?2 WHERE id=?3").bind(num(inc.qty),at,inc.peri_id).run().catch(()=>{});await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='transferring'").bind(iid).run().catch(()=>{});throw err;}
-    return jsonResp({ok:true,newIncidentId:newId});
+    if(inc.status!=="pending")return fail("只有待处理报损记录可以转入返厂维修",409);
+    const fault=txt(b.fault||inc.fault,500),contact=txt(b.contact,200),address=txt(b.address,300),q=num(inc.qty);
+    if(!fault||!contact||!address)return fail("返厂资料不完整");
+    if(!Number.isInteger(q)||q<1||num(pp.damaged)<q)return fail("待处理报损库存不足，已阻止转返厂，请先核对库存",409);
+    const newId="PI"+crypto.randomUUID().replace(/-/g,""),expectedDamaged=num(pp.damaged)-q,expectedRepair=num(pp.repair)+q;
+    const statements=[
+     db.prepare("UPDATE peripheral_incidents SET status='transferred',handle_note=?1 WHERE id=?2 AND incident_type='damage' AND status='pending'").bind(fault,iid),
+     db.prepare("UPDATE peripherals SET repair=repair+?1,damaged=damaged-?1,updated_at=?2 WHERE id=?3 AND damaged>=?1").bind(q,at,inc.peri_id),
+     db.prepare("INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,fault,contact,address,status,created_time,operator) SELECT ?1,'repair',?2,?3,?4,?5,?6,?7,'pending',?8,?9 WHERE EXISTS(SELECT 1 FROM peripheral_incidents WHERE id=?10 AND status='transferred') AND EXISTS(SELECT 1 FROM peripherals WHERE id=?2 AND damaged=?11 AND repair=?12)").bind(newId,inc.peri_id,inc.peri_name,q,fault,contact,address,at,u.displayName,iid,expectedDamaged,expectedRepair),
+     log(pp.name,"报损转返厂维修（"+inc.peri_name+"）",0,pp.total),
+     db.prepare("INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json) SELECT ?1,CASE WHEN EXISTS(SELECT 1 FROM peripheral_incidents WHERE id=?2 AND status='transferred') AND EXISTS(SELECT 1 FROM peripheral_incidents WHERE id=?3 AND status='pending') AND EXISTS(SELECT 1 FROM peripherals WHERE id=?4 AND damaged=?5 AND repair=?6) THEN ?7 ELSE NULL END,?8,?9,?10,?11,?12,?13,?14,?15,?16").bind(eventId,iid,newId,inc.peri_id,expectedDamaged,expectedRepair,action,pp.name,q,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify({incidentId:iid,newIncidentId:newId}))
+    ];
+    try{await db.batch(statements);const saved=await db.prepare("SELECT event_id FROM inventory_audit_events WHERE event_id=?1").bind(eventId).first();if(!saved)return fail("报损或库存状态已变化，转返厂未完成，请刷新后重试",409);return jsonResp({ok:true,newIncidentId:newId});}
+    catch(err){console.error("报损转返厂原子事务失败",err);return fail("转返厂未完成，报损状态、库存、维修单和流水均已回滚，请刷新后重试",409);}
    }
    if(action==="damage_repair"&&inc.incident_type!=="damage")return fail("报损修复只能处理报损记录",409);
    if(action==="finish_repair"&&inc.incident_type!=="repair")return fail("返厂维修完成只能处理返厂维修记录",409);
-   const claim=await db.prepare("UPDATE peripheral_incidents SET status='processing' WHERE id=?1 AND status IN ('pending','repairing') AND incident_type=?2").bind(iid,action==="damage_repair"?"damage":"repair").run();if(Number(claim?.meta?.changes||0)!==1)return fail("维修记录已被其他操作处理",409);
    if(action==="damage_repair"){
-    const stock=await db.prepare("UPDATE peripherals SET available=available+?1,damaged=damaged-?1,updated_at=?2 WHERE id=?3 AND damaged>=?1").bind(num(inc.qty),at,inc.peri_id).run();
-    if(Number(stock?.meta?.changes||0)!==1){await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run().catch(()=>{});return fail("待处理报损库存不足，已阻止修复，请先核对库存",409);}
-    try{await db.batch([db.prepare("UPDATE peripheral_incidents SET status='repaired',handle_note=?1 WHERE id=?2 AND status='processing'").bind(txt(b.note||"报损修复完成"),iid),log(pp.name,`报损修复完成（${pp.name}）`,0,pp.total),audit(action,pp.name,num(inc.qty),{incidentId:iid})]);}
-    catch(err){await db.prepare("UPDATE peripherals SET available=available-?1,damaged=damaged+?1,updated_at=?2 WHERE id=?3").bind(num(inc.qty),at,inc.peri_id).run().catch(()=>{});await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run().catch(()=>{});throw err;}
-    return jsonResp({ok:true,incidentId:iid,outcome:"repaired"});
+    const q=num(inc.qty),note=txt(b.note||"报损修复完成",500);
+    if(!Number.isInteger(q)||q<1||num(pp.damaged)<q)return fail("待处理报损库存不足，请先核对库存",409);
+    const expectedAvailable=num(pp.available)+q,expectedDamaged=num(pp.damaged)-q;
+    const statements=[
+     db.prepare("UPDATE peripheral_incidents SET status='repaired',handle_note=?1 WHERE id=?2 AND status='pending' AND incident_type='damage'").bind(note,iid),
+     db.prepare("UPDATE peripherals SET available=available+?1,damaged=damaged-?1,updated_at=?2 WHERE id=?3 AND damaged>=?1").bind(q,at,inc.peri_id),
+     log(pp.name,"报损修复完成（"+pp.name+"）",0,pp.total),
+     db.prepare("INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json) SELECT ?1,CASE WHEN EXISTS(SELECT 1 FROM peripheral_incidents WHERE id=?2 AND status='repaired') AND EXISTS(SELECT 1 FROM peripherals WHERE id=?3 AND available=?4 AND damaged=?5) THEN ?6 ELSE NULL END,?7,?8,?9,?10,?11,?12,?13,?14,?15").bind(eventId,iid,inc.peri_id,expectedAvailable,expectedDamaged,action,pp.name,q,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify({incidentId:iid}))
+    ];
+    try{await db.batch(statements);const saved=await db.prepare("SELECT event_id FROM inventory_audit_events WHERE event_id=?1").bind(eventId).first();if(!saved)return fail("报损或库存状态已变化，修复未完成，请刷新后重试",409);return jsonResp({ok:true,incidentId:iid,outcome:"repaired"});}
+    catch(err){console.error("报损修复原子事务失败",err);return fail("修复未完成，报损状态、库存和流水均已回滚，请刷新后重试",409);}
    }
-   const scrap=b.outcome==="scrap",note=txt(b.note,500);if(!note){await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run();return fail("请填写维修处理说明");}
-   if(num(pp.repair)<num(inc.qty)){await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run();return fail("维修库存数量与维修单不一致，请先执行库存校准SQL",409);}
-   const stock= scrap
-    ? await db.prepare("UPDATE peripherals SET total=total-?1,repair=repair-?1,updated_at=?2 WHERE id=?3 AND total>=?1 AND repair>=?1").bind(num(inc.qty),at,inc.peri_id).run()
-    : await db.prepare("UPDATE peripherals SET available=available+?1,repair=repair-?1 WHERE id=?2 AND repair>=?1").bind(num(inc.qty),inc.peri_id).run();
-   if(Number(stock?.meta?.changes||0)!==1){await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run();return fail("维修库存已变化，请刷新后重试",409);}
-   try{await db.batch([db.prepare("UPDATE peripheral_incidents SET status=?1,handle_note=?2 WHERE id=?3 AND status='processing'").bind(scrap?"scrapped":"repaired",note,iid),log(pp.name,scrap?`返修报废核减（${pp.name}）`:`返修完成恢复可借（${pp.name}）`,scrap?-num(inc.qty):0,scrap?num(pp.total)-num(inc.qty):num(pp.total)),audit(action,pp.name,num(inc.qty),{incidentId:iid,outcome:scrap?"scrap":"restored"})]);}
-   catch(err){if(scrap)await db.prepare("UPDATE peripherals SET total=total+?1,repair=repair+?1,updated_at=?2 WHERE id=?3").bind(num(inc.qty),at,inc.peri_id).run().catch(()=>{});else await db.prepare("UPDATE peripherals SET available=available-?1,repair=repair+?1 WHERE id=?2").bind(num(inc.qty),inc.peri_id).run().catch(()=>{});await db.prepare("UPDATE peripheral_incidents SET status='pending' WHERE id=?1 AND status='processing'").bind(iid).run().catch(()=>{});throw err;}
-   return jsonResp({ok:true,incidentId:iid,outcome:scrap?"scrap":"restored"});
+   const scrap=b.outcome==="scrap",note=txt(b.note,500),q=num(inc.qty);
+   if(!note)return fail("请填写维修处理说明");
+   if(!Number.isInteger(q)||q<1||num(pp.repair)<q)return fail("维修库存数量与维修单不一致，请先核对库存",409);
+   const expectedRepair=num(pp.repair)-q,expectedAvailable=num(pp.available)+(scrap?0:q),expectedTotal=num(pp.total)-(scrap?q:0);
+   const statements=[
+    db.prepare("UPDATE peripheral_incidents SET status=?1,handle_note=?2 WHERE id=?3 AND status IN ('pending','repairing') AND incident_type='repair'").bind(scrap?"scrapped":"repaired",note,iid),
+    scrap?db.prepare("UPDATE peripherals SET total=total-?1,repair=repair-?1,updated_at=?2 WHERE id=?3 AND total>=?1 AND repair>=?1").bind(q,at,inc.peri_id):db.prepare("UPDATE peripherals SET available=available+?1,repair=repair-?1,updated_at=?2 WHERE id=?3 AND repair>=?1").bind(q,at,inc.peri_id),
+    log(pp.name,scrap?"返修报废核减（"+pp.name+"）":"返修完成恢复可借（"+pp.name+"）",scrap?-q:0,expectedTotal),
+    db.prepare("INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json) SELECT ?1,CASE WHEN EXISTS(SELECT 1 FROM peripheral_incidents WHERE id=?2 AND status=?3) AND EXISTS(SELECT 1 FROM peripherals WHERE id=?4 AND total=?5 AND available=?6 AND repair=?7) THEN ?8 ELSE NULL END,?9,?10,?11,?12,?13,?14,?15,?16,?17").bind(eventId,iid,scrap?"scrapped":"repaired",inc.peri_id,expectedTotal,expectedAvailable,expectedRepair,action,pp.name,q,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify({incidentId:iid,outcome:scrap?"scrap":"restored"}))
+   ];
+   try{await db.batch(statements);const saved=await db.prepare("SELECT event_id FROM inventory_audit_events WHERE event_id=?1").bind(eventId).first();if(!saved)return fail("维修或库存状态已变化，处理未完成，请刷新后重试",409);return jsonResp({ok:true,incidentId:iid,outcome:scrap?"scrap":"restored"});}
+   catch(err){console.error("返厂维修完成原子事务失败",err);return fail("维修处理未完成，维修单、库存和流水均已回滚，请刷新后重试",409);}
   }
   if(action==="create_peripheral"){
    if(!["admin","director","cashier"].includes(u.role))return fail("无权新增外设",403);
