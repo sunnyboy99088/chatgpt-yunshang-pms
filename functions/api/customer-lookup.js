@@ -34,7 +34,7 @@ export async function onRequestGet(context) {
         ORDER BY updated_at DESC LIMIT 40`).bind(like).all()
     ]);
 
-    const merged = new Map();
+    const merged = [];
     for (const row of [...(ledger.results || []), ...(orders.results || []), ...(rentals.results || []), ...(rooms.results || [])]) {
       const record = {
         guestName: String(row.guestName || "").trim(),
@@ -44,11 +44,12 @@ export async function onRequestGet(context) {
         source: String(row.source || "")
       };
       if (!record.guestName && !record.idCard && !record.phone) continue;
-      const key = record.idCard ? `id:${record.idCard}`
-        : record.phone ? `phone:${record.phone}`
-        : `name:${record.guestName}`;
-      const old = merged.get(key);
-      if (!old) merged.set(key, { ...record, sources: [record.source] });
+      const old = merged.find(item =>
+        (record.idCard && item.idCard && record.idCard === item.idCard) ||
+        (record.phone && item.phone && record.phone === item.phone &&
+          (!record.idCard || !item.idCard || record.idCard === item.idCard))
+      );
+      if (!old) merged.push({ ...record, sources: [record.source] });
       else {
         if (!old.guestName && record.guestName) old.guestName = record.guestName;
         if (!old.idCard && record.idCard) old.idCard = record.idCard;
@@ -57,7 +58,7 @@ export async function onRequestGet(context) {
         if (record.updatedAt > old.updatedAt) old.updatedAt = record.updatedAt;
       }
     }
-    const records = [...merged.values()].sort((a,b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,30);
+    const records = [...merged].sort((a,b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,30);
     return jsonResp({ ok: true, records });
   } catch (error) {
     return fail(error?.message || "客户资料匹配失败", 500);
