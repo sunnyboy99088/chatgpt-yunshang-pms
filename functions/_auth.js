@@ -43,26 +43,25 @@ export async function hashPassword(password, saltHex) {
   return bufToHex(derived);
 }
 
-// 首次部署且 users 表为空时，自动在 D1 数据库初始化 1 个超级管理员账号与 1 个 Cashier 收银员账号
-export async function ensureSeedUsers(db) {
+// 首次初始化不再使用写死的公开默认密码；仅在 Pages Secret 配置初始管理员密码后创建账号。
+export async function ensureSeedUsers(db, env = {}) {
   const countRow = await db.prepare("SELECT COUNT(*) AS cnt FROM users").first();
-  if (countRow && countRow.cnt > 0) return;
+  if (Number(countRow?.cnt || 0) > 0) return true;
 
+  const adminPassword = String(env.PMS_INITIAL_ADMIN_PASSWORD || "");
+  if (adminPassword.length < 12) return false;
+
+  const username = String(env.PMS_INITIAL_ADMIN_USERNAME || "admin").trim().slice(0, 80) || "admin";
+  const displayName = String(env.PMS_INITIAL_ADMIN_DISPLAY_NAME || "超级管理员").trim().slice(0, 80) || "超级管理员";
   const nowStr = new Date().toISOString();
-  const adminSalt = generateRandomHex(16);
-  const adminHash = await hashPassword("Admin@123456", adminSalt);
+  const salt = generateRandomHex(16);
+  const hash = await hashPassword(adminPassword, salt);
+  await db.prepare(
+    "INSERT OR IGNORE INTO users (id, username, display_name, role, password_salt, password_hash, enabled, created_at) VALUES (?1, ?2, ?3, 'admin', ?4, ?5, 1, ?6)"
+  ).bind(`u_admin_${crypto.randomUUID().replace(/-/g, "")}`, username, displayName, salt, hash, nowStr).run();
 
-  const cashierSalt = generateRandomHex(16);
-  const cashierHash = await hashPassword("Cashier@123456", cashierSalt);
-
-  await db.batch([
-    db.prepare(
-      "INSERT INTO users (id, username, display_name, role, password_salt, password_hash, enabled, created_at) VALUES (?1, ?2, ?3, 'admin', ?4, ?5, 1, ?6)"
-    ).bind("u_admin_01", "admin", "李店长", adminSalt, adminHash, nowStr),
-    db.prepare(
-      "INSERT INTO users (id, username, display_name, role, password_salt, password_hash, enabled, created_at) VALUES (?1, ?2, ?3, 'cashier', ?4, ?5, 1, ?6)"
-    ).bind("u_cashier_01", "cashier01", "张悦", cashierSalt, cashierHash, nowStr)
-  ]);
+  const verify = await db.prepare("SELECT COUNT(*) AS cnt FROM users").first();
+  return Number(verify?.cnt || 0) > 0;
 }
 
 export function getCookieValue(request, name) {
@@ -78,7 +77,7 @@ export function getCookieValue(request, name) {
 export async function getAuthenticatedUser(context) {
   const db = context.env.DB;
   if (!db) return null;
-  await ensureSeedUsers(db);
+  await ensureSeedUsers(db, context.env);
   const token = getCookieValue(context.request, "pms_session");
   if (!token) return null;
 
