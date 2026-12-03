@@ -6,7 +6,7 @@ const ALLOWED_ORIGINS = new Set([
 function cors(request) {
   const origin = request.headers.get("Origin") || "";
   return {
-    "Access-Control-Allow-Origin": ALLOWED_ORIGINS.has(origin) ? origin : "https://ebooking.ctrip.com",
+    "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Ctrip-Sync-Key",
     "Access-Control-Max-Age": "86400",
