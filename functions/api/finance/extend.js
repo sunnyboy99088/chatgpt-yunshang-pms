@@ -44,20 +44,44 @@ export async function onRequestPost(context){
  const ledgerId=`L${crypto.randomUUID().replace(/-/g,"")}`,operationId=`OP${crypto.randomUUID().replace(/-/g,"")}`;
  const ledger={id:ledgerId,date:shift.business_date,time:now.time,shift:shift.shift_name,roomId,guestName:String(stay.guestName||""),idCard:String(stay.idCard||""),payMode:mode,channel,bizType:"extend",desc:`${mode==="online"?"线上":"线下"}续住 ${days}天${order?` (${order.order_no})`:""} (至${newCheckout.slice(0,10)})`,stdFee,fee,deposit:0,cashier:user.displayName,auditStatus:mode==="online"?"auto_exempt":"pending",locked:false};
  const result={roomId,ledgerId,days,fee,newCheckout,stay:updatedStay,ledger,orderNo:order?.order_no||""};
- const claim=await db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4").bind(JSON.stringify(updatedStay),createdAt,roomId,room.stay_json).run();
- if(Number(claim?.meta?.changes||0)!==1)return fail("房间入住信息已发生变化，请刷新后重试",409);
- let orderClaimed=false;
+ const roomMarker=`extend:${key}`;
+ const orderRoom=`${roomId}(续住)`;
+ const roomGate="EXISTS(SELECT 1 FROM rooms WHERE room_no=? AND status='occupied' AND stay_json=? AND updated_at=?)";
+ const statements=[
+   db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4")
+     .bind(JSON.stringify(updatedStay),roomMarker,roomId,room.stay_json)
+ ];
+ if(order){
+   statements.push(db.prepare(`UPDATE online_orders SET used=1,used_room=?1 WHERE order_no=?2 AND used=0 AND status=0 AND reserved_room='' AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?3 AND status='occupied' AND stay_json=?4 AND updated_at=?5)`)
+     .bind(orderRoom,order.order_no,roomId,JSON.stringify(updatedStay),roomMarker));
+ }
+ const orderGate=order
+   ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=? AND used=1 AND used_room=?)"
+   : "";
+ const gateParams=order?[order.order_no,orderRoom]:[];
+ const roomGateSql="EXISTS(SELECT 1 FROM rooms WHERE room_no=? AND status='occupied' AND stay_json=? AND updated_at=?)";
+ const gateValues=[roomId,JSON.stringify(updatedStay),roomMarker];
+ statements.push(
+   db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
+     SELECT ?1,?2,'extend',?3,?4,?5,?6,?7,?8,?9 WHERE ${roomGateSql}${orderGate}`)
+     .bind(operationId,key,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),...gateValues,...gateParams),
+   db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
+     SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'extend',?10,?11,?12,0,?13,?14,0 WHERE ${roomGateSql}${orderGate}`)
+     .bind(ledgerId,shift.business_date,now.time,shift.shift_name,roomId,ledger.guestName,ledger.idCard,mode,channel,ledger.desc,stdFee,fee,user.displayName,ledger.auditStatus,...gateValues,...gateParams),
+   db.prepare(`INSERT INTO finance_audit_events(event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
+     SELECT ?1,?2,'extension_posted',?3,0,?4,?5,?6,?7,?8,?9,?10 WHERE ${roomGateSql}${orderGate}`)
+     .bind(`finance:${ledgerId}`,ledgerId,fee,shift.business_date,shift.shift_name,user.id,user.displayName,user.role,createdAt,JSON.stringify({roomId,days,mode,orderNo:order?.order_no||"",oldCheckout,newCheckout}),...gateValues,...gateParams)
+ );
  try{
-   if(order){const u=await db.prepare("UPDATE online_orders SET used=1,used_room=?1 WHERE order_no=?2 AND used=0 AND status=0 AND reserved_room=''").bind(`${roomId}(续住)`,order.order_no).run();if(Number(u?.meta?.changes||0)!==1)throw new Error("线上订单已被其他操作核销");orderClaimed=true;}
-   await db.batch([
-    db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json) VALUES(?1,?2,'extend',?3,?4,?5,?6,?7,?8,?9)`).bind(operationId,key,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result)),
-    db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'extend',?10,?11,?12,0,?13,?14,0)`).bind(ledgerId,shift.business_date,now.time,shift.shift_name,roomId,ledger.guestName,ledger.idCard,mode,channel,ledger.desc,stdFee,fee,user.displayName,ledger.auditStatus),
-    db.prepare(`INSERT INTO finance_audit_events(event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json) VALUES(?1,?2,'extension_posted',?3,0,?4,?5,?6,?7,?8,?9,?10)`).bind(`finance:${ledgerId}`,ledgerId,fee,shift.business_date,shift.shift_name,user.id,user.displayName,user.role,createdAt,JSON.stringify({roomId,days,mode,orderNo:order?.order_no||"",oldCheckout,newCheckout}))
-   ]);
-   return jsonResp({ok:true,...result});
+   await db.batch(statements);
+   const committed=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+   if(!committed)return fail(order?"线上订单或房间状态已发生变化，续住未完成，请刷新后重试":"房间入住信息已发生变化，续住未完成，请刷新后重试",409);
+   let saved={};try{saved=JSON.parse(committed.result_json||"{}");}catch{}
+   return jsonResp({ok:true,...saved});
  }catch(err){
-   try{await db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4").bind(room.stay_json,createdAt,roomId,JSON.stringify(updatedStay)).run();if(orderClaimed&&order)await db.prepare("UPDATE online_orders SET used=0,used_room='' WHERE order_no=?1 AND used_room=?2").bind(order.order_no,`${roomId}(续住)`).run();}catch(e){console.error("续住回滚失败",e);}
-   const replay=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(()=>null);if(replay){let x={};try{x=JSON.parse(replay.result_json||"{}");}catch{}return jsonResp({ok:true,replay:true,...x});}
-   console.error("服务端续住失败",err);return fail("续住记账未完成，请刷新房态确认后重试",409);
+   const replay=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(()=>null);
+   if(replay){let x={};try{x=JSON.parse(replay.result_json||"{}");}catch{}return jsonResp({ok:true,replay:true,...x});}
+   console.error("服务端续住事务失败",err);
+   return fail("续住记账未完成，数据库已回滚，请刷新房态确认后重试",409);
  }
 }
