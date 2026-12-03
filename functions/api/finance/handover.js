@@ -11,29 +11,45 @@ const fail = (error, status = 400, extra = {}) => jsonResp({ ok: false, error, .
 const sumMap = obj => money(Object.values(obj).reduce((s, n) => s + Number(n || 0), 0));
 
 async function getShiftSummary(db, shift) {
-  const [ledgerRows, cashRows, channelRows, depositBalanceRow] = await Promise.all([
+  const nextDate = (() => { const d = new Date(shift.business_date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0,10); })();
+  const isNight = shift.shift_name === "夜班";
+  const from = isNight ? `${shift.business_date} 21:00:00` : `${shift.business_date} 09:00:00`;
+  const to = isNight ? `${nextDate} 09:00:00` : `${shift.business_date} 21:00:00`;
+  const [ledgerRows, cashRows, channelRows, depositBalanceRow, cafeEventRows, legacyCafeRows] = await Promise.all([
     db.prepare("SELECT id,pay_mode,channel,fee,deposit FROM ledger_records WHERE biz_date=?1 AND shift=?2 AND locked=0 ORDER BY biz_time,id").bind(shift.business_date, shift.shift_name).all(),
-    // 交班核对只统计本次尚未锁定、且实际收款归属当前营业班次的房费；押金收取/退还是代管款，不属于营业收款。
     db.prepare("SELECT channel,fee FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline' AND fee<>0 AND locked=0").bind(shift.business_date, shift.shift_name).all(),
     db.prepare("SELECT name FROM payment_channels WHERE channel_type='offline' ORDER BY sort_order,name").all(),
-    // 押金留存余额按所有在住客人的当前押金计算，跨班自然承接，不重复记为收入。
-    db.prepare("SELECT COALESCE(SUM(CASE WHEN json_valid(stay_json) THEN CAST(json_extract(stay_json,'$.deposit') AS REAL) ELSE 0 END),0) AS total FROM rooms WHERE status IN ('occupied','reserved') AND stay_json IS NOT NULL").first()
+    db.prepare("SELECT COALESCE(SUM(CASE WHEN json_valid(stay_json) THEN CAST(json_extract(stay_json,'$.deposit') AS REAL) ELSE 0 END),0) AS total FROM rooms WHERE status IN ('occupied','reserved') AND stay_json IS NOT NULL").first(),
+    db.prepare("SELECT event_id,rental_id,event_kind,amount,deposit,channel FROM cafe_rental_finance_events WHERE biz_date=?1 AND shift_name=?2 AND handover_id='' ORDER BY created_at,event_id").bind(shift.business_date, shift.shift_name).all(),
+    db.prepare(`SELECT cr.id,cr.rent_fee,cr.deposit,cr.channel FROM cafe_rentals cr
+      WHERE cr.rent_time>=?1 AND cr.rent_time<?2
+      AND NOT EXISTS(SELECT 1 FROM cafe_rental_finance_events e WHERE e.rental_id=cr.id AND e.event_kind IN ('rental_posted','legacy_rental_posted'))`).bind(from,to).all()
   ]);
   const ledgers = ledgerRows.results || [];
-  const cashLedgers = cashRows.results || [];
+  const cafeEvents = cafeEventRows.results || [];
+  const legacyCafeRentals = legacyCafeRows.results || [];
   const pmsByChannel = {};
   (channelRows.results || []).forEach(x => { pmsByChannel[x.name] = 0; });
-  cashLedgers.forEach(x => {
-    const channel = String(x.channel || '未指定');
-    pmsByChannel[channel] = money((pmsByChannel[channel] || 0) + Number(x.fee || 0));
-  });
-  const onlineTotal = money(ledgers.filter(x => x.pay_mode === 'online').reduce((s, x) => s + Number(x.fee || 0), 0));
-  const depositNet = money(ledgers.reduce((s, x) => s + Number(x.deposit || 0), 0));
+  const addChannelAmount = (channel, amount) => {
+    const name = String(channel || "未指定");
+    pmsByChannel[name] = money((pmsByChannel[name] || 0) + Number(amount || 0));
+  };
+  (cashRows.results || []).forEach(x => addChannelAmount(x.channel, x.fee));
+  cafeEvents.forEach(x => addChannelAmount(x.channel, x.amount));
+  legacyCafeRentals.forEach(x => addChannelAmount(x.channel, x.rent_fee));
+  const onlineTotal = money(ledgers.filter(x => x.pay_mode === "online").reduce((s, x) => s + Number(x.fee || 0), 0));
+  const ledgerDepositNet = money(ledgers.reduce((s, x) => s + Number(x.deposit || 0), 0));
+  const cafeDepositNet = money(cafeEvents.reduce((s, x) => s + Number(x.deposit || 0), 0) + legacyCafeRentals.reduce((s, x) => s + Number(x.deposit || 0), 0));
+  const depositNet = money(ledgerDepositNet + cafeDepositNet);
   const depositHeldBalance = money(Number(depositBalanceRow?.total || 0));
   const offlineNet = sumMap(pmsByChannel);
-  return { ledgers, pmsByChannel, offlineNet, onlineTotal, depositNet, depositHeldBalance };
+  return {
+    ledgers, pmsByChannel, offlineNet, onlineTotal, depositNet, depositHeldBalance,
+    cafeRentTotal: money(cafeEvents.reduce((s,x)=>s+Number(x.amount||0),0)+legacyCafeRentals.reduce((s,x)=>s+Number(x.rent_fee||0),0)),
+    cafeDepositNet, cafeEventIds: cafeEvents.map(x=>String(x.event_id)),
+    legacyCafeRentals: legacyCafeRentals.map(x=>({id:String(x.id),rentFee:Number(x.rent_fee||0),deposit:Number(x.deposit||0),channel:String(x.channel||"未指定")}))
+  };
 }
-
 export async function onRequestPost(context) {
   const user = await getAuthenticatedUser(context);
   if (!user) return fail("未登录或登录已过期", 401);
@@ -107,7 +123,7 @@ export async function onRequestPost(context) {
   const result = {
     nextShiftName: nextShift, nextCashier, businessDate: nextBusinessDate,
     lockedLedgerIds: ids,
-    summary: { offlineNet: summary.offlineNet, onlineTotal: summary.onlineTotal, depositNet: summary.depositNet, depositHeldBalance: summary.depositHeldBalance, ledgerCount: ids.length,
+    summary: { offlineNet: summary.offlineNet, onlineTotal: summary.onlineTotal, depositNet: summary.depositNet, cafeRentTotal: summary.cafeRentTotal, cafeDepositNet: summary.cafeDepositNet, depositHeldBalance: summary.depositHeldBalance, ledgerCount: ids.length,
       actualOfflineTotal: actualTotal, overage, shortage, variance, channelMismatch, pmsByChannel: summary.pmsByChannel, actualByChannel },
     version: syncVersion
   };
@@ -126,6 +142,11 @@ export async function onRequestPost(context) {
       SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17
       WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?18)`)
       .bind(handoverId, shift.business_date, shift.shift_name, user.id, cashier, JSON.stringify(summary.pmsByChannel), JSON.stringify(actualByChannel), summary.offlineNet, actualTotal, overage, shortage, channelMismatch ? 1 : 0, idsJson, ids.length, summary.depositNet, summary.depositHeldBalance, at, key),
+    db.prepare("UPDATE cafe_rental_finance_events SET handover_id=?1 WHERE handover_id='' AND event_id IN (SELECT value FROM json_each(?2))").bind(handoverId, JSON.stringify(summary.cafeEventIds)),
+    ...summary.legacyCafeRentals.map(x => db.prepare(`INSERT INTO cafe_rental_finance_events(event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id)
+      SELECT ?1,?2,'legacy_rental_posted',?3,?4,?5,?6,?7,?8,?9
+      WHERE NOT EXISTS(SELECT 1 FROM cafe_rental_finance_events WHERE rental_id=?2 AND event_kind IN ('rental_posted','legacy_rental_posted'))`)
+      .bind(`cafe-rental:${x.id}:legacy-posted`, x.id, x.rentFee, x.deposit, x.channel, shift.business_date, shift.shift_name, at, handoverId)),
     // 只更新当前收银员；严禁在交班接口里改写 pms_active_shift。
     db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at)
       SELECT 'currentCashier',?1,?2
