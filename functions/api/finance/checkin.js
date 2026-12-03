@@ -123,63 +123,81 @@ export async function onRequestPost(context) {
     auditStatus: mode === "online" ? "auto_exempt" : "pending", locked: false
   };
   const result = { ledgerId, roomId, businessDate: shift.business_date, shift: shift.shift_name, fee: ledger.fee, grossFee, deposit: ledger.deposit, prepaidFee, prepaidDeposit };
-  // 先以条件更新原子占用房间，阻止两个不同请求同时办理同一间房。
-  // 后续财务流水、审计事件、幂等记录和订单核销放在同一个 D1 batch 中。
-  const claim = await db.prepare(`UPDATE rooms SET status='occupied', stay_json=?1, today_day_price=default_day_price,
-    today_hour_price=default_hour_price, max_check_in_days=1, updated_at=?2 WHERE room_no=?3 AND status=?4`)
-    .bind(JSON.stringify(stay), createdAt, roomId, isReserved ? "reserved" : "free").run();
-  if (Number(claim?.meta?.changes || 0) !== 1) return fail("房间状态已发生变化，请刷新后重试", 409);
+  // 入住全流程使用单个 D1 原子 batch。条件 UPDATE 未命中不会自动抛错，
+  // 因此每项后续写入均由房态标记、订单核销状态及库存审计记录数量共同门控。
+  const roomMarker=`checkin:${key}`;
+  const orderRoom=roomId;
+  const roomGate="EXISTS(SELECT 1 FROM rooms WHERE room_no=? AND status='occupied' AND stay_json=? AND updated_at=?)";
+  const roomGateValues=[roomId,JSON.stringify(stay),roomMarker];
+  const orderGate=order
+    ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=? AND used=1 AND used_room=?)"
+    : "";
+  const orderGateValues=order?[order.order_no,orderRoom]:[];
+  const statements=[
+    db.prepare(`UPDATE rooms SET status='occupied',stay_json=?1,today_day_price=default_day_price,
+      today_hour_price=default_hour_price,max_check_in_days=1,updated_at=?2
+      WHERE room_no=?3 AND status=?4 AND ${order ? "EXISTS(SELECT 1 FROM online_orders WHERE order_no=?5 AND used=0 AND status=0 AND (reserved_room='' OR reserved_room=?3))" : "1=1"}`)
+      .bind(...(order
+        ? [JSON.stringify(stay),roomMarker,roomId,isReserved?"reserved":"free",order.order_no]
+        : [JSON.stringify(stay),roomMarker,roomId,isReserved?"reserved":"free"]))
+  ];
 
-  const statements = [];
-  rentedPeripherals.forEach((item, index) => {
-    statements.push(db.prepare(`INSERT INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator,peri_id)
-      VALUES(?1,'borrow',?2,'酒店',?3,?4,?5,'入住借出',?6,0,0,?7,?8)`)
-      .bind(`PB${key}_${index}`, createdAt, `${roomId}房`, guestName, item.name, item.qty, user.displayName, item.periId));
-    statements.push(db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json)
-      VALUES(?1,'checkin_borrow',?2,?3,?4,?5,?6,?7,?8,?9,?10)`)
-      .bind(`inventory:checkin:${key}:${index}`, item.name, item.qty, user.id, user.displayName, user.role, createdAt, shift.business_date, shift.shift_name, JSON.stringify({roomId,periId:item.periId,qty:item.qty})));
-  });
+  if(order){
+    statements.push(db.prepare("UPDATE online_orders SET used=1,used_room=?1 WHERE order_no=?2 AND used=0 AND status=0 AND (reserved_room='' OR reserved_room=?1) AND ${roomGate}")
+      .bind(orderRoom,order.order_no,...roomGateValues));
+  }
+
+  for(const item of rentedPeripherals){
+    statements.push(
+      db.prepare(`UPDATE peripherals SET available=available-?1
+        WHERE id=?2 AND active=1 AND available>=?1 AND ${roomGate}${orderGate}`)
+        .bind(item.qty,item.periId,...roomGateValues,...orderGateValues),
+      db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json)
+        SELECT ?1,'checkin_borrow',?2,?3,?4,?5,?6,?7,?8,?9,?10 WHERE changes()=1`)
+        .bind(`inventory:checkin:${key}:${item.periId}`,item.name,item.qty,user.id,user.displayName,user.role,createdAt,shift.business_date,shift.shift_name,JSON.stringify({roomId,periId:item.periId,qty:item.qty}))
+    );
+  }
+
+  const stockGate=`(SELECT COUNT(*) FROM inventory_audit_events WHERE event_id IN (${rentedPeripherals.map(()=>"?").join(",")||"SELECT NULL WHERE 0"}))=?`;
+  const stockEventIds=rentedPeripherals.map(item=>`inventory:checkin:${key}:${item.periId}`);
+  const commitGate=`${roomGate}${orderGate} AND ${stockGate}`;
+  const commitGateValues=[...roomGateValues,...orderGateValues,...stockEventIds,rentedPeripherals.length];
+
   statements.push(
-    db.prepare(`INSERT INTO finance_business_operations (operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
-      VALUES (?1,?2,'checkin',?3,?4,?5,?6,?7,?8,?9)`)
-      .bind(operationId, key, ledgerId, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result)),
-    db.prepare(`INSERT INTO ledger_records (id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
-      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkin',?10,?11,?12,?13,?14,?15,0)`)
-      .bind(ledgerId, shift.business_date, now.time, shift.shift_name, roomId, guestName, idCard, mode, channel, ledger.desc, ledger.stdFee, ledger.fee, ledger.deposit, user.displayName, ledger.auditStatus),
-    db.prepare(`INSERT INTO finance_audit_events (event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
-      VALUES (?1,?2,'checkin_posted',?3,?4,?5,?6,?7,?8,?9,?10,?11)`)
-      .bind(`finance:${ledgerId}`, ledgerId, ledger.fee, ledger.deposit, shift.business_date, shift.shift_name, user.id, user.displayName, user.role, createdAt, JSON.stringify({roomId, payMode:mode, channel, prepaidFee, prepaidDeposit}))
+    db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
+      SELECT ?1,?2,'checkin',?3,?4,?5,?6,?7,?8,?9 WHERE ${commitGate}`)
+      .bind(operationId,key,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),...commitGateValues),
+    db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
+      SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkin',?10,?11,?12,?13,?14,?15,0
+      WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?16)`)
+      .bind(ledgerId,shift.business_date,now.time,shift.shift_name,roomId,guestName,idCard,mode,channel,ledger.desc,ledger.stdFee,ledger.fee,ledger.deposit,user.displayName,ledger.auditStatus,key),
+    db.prepare(`INSERT INTO finance_audit_events(event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
+      SELECT ?1,?2,'checkin_posted',?3,?4,?5,?6,?7,?8,?9,?10,?11
+      WHERE EXISTS(SELECT 1 FROM ledger_records WHERE id=?2)`)
+      .bind(`finance:${ledgerId}`,ledgerId,ledger.fee,ledger.deposit,shift.business_date,shift.shift_name,user.id,user.displayName,user.role,createdAt,JSON.stringify({roomId,payMode:mode,channel,prepaidFee,prepaidDeposit}))
   );
-  let orderClaimed = false;
-  const stockDebited = [];
-  try {
-    for (const item of rentedPeripherals) {
-      const debit = await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND active=1 AND available>=?1")
-        .bind(item.qty, item.periId).run();
-      if (Number(debit?.meta?.changes || 0) !== 1) throw new Error(`外设【${item.name}】库存已变化或不足`);
-      stockDebited.push(item);
-    }
-    if (order) {
-      const used = await db.prepare("UPDATE online_orders SET used=1, used_room=?1 WHERE order_no=?2 AND used=0 AND status=0 AND (reserved_room='' OR reserved_room=?1)")
-        .bind(roomId, order.order_no).run();
-      if (Number(used?.meta?.changes || 0) !== 1) throw new Error("线上订单已被其他操作核销");
-      orderClaimed = true;
-    }
+
+  for(let i=0;i<rentedPeripherals.length;i++){
+    const item=rentedPeripherals[i];
+    statements.push(db.prepare(`INSERT INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator,peri_id)
+      SELECT ?1,'borrow',?2,'酒店',?3,?4,?5,'入住借出',?6,0,0,?7,?8
+      WHERE EXISTS(SELECT 1 FROM inventory_audit_events WHERE event_id=?9)
+        AND EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?10)`)
+      .bind(`PB${key}_${i}`,createdAt,`${roomId}房`,guestName,item.name,item.qty,user.displayName,item.periId,stockEventIds[i],key));
+  }
+
+  try{
     await db.batch(statements);
-    return jsonResp({ ok: true, ...result, stay, ledger });
-  } catch (err) {
-    // 后续记账失败时，仅在房间仍保持本次入住快照时回滚占房，避免覆盖并发产生的新状态。
-    try {
-      await db.prepare("UPDATE rooms SET status=?1, stay_json=?2, updated_at=?3 WHERE room_no=?4 AND status='occupied' AND stay_json=?5")
-        .bind(isReserved ? "reserved" : "free", isReserved ? room.stay_json : null, createdAt, roomId, JSON.stringify(stay)).run();
-      for (const item of stockDebited) await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2")
-        .bind(item.qty, item.periId).run().catch(() => {});
-      if (orderClaimed && order) await db.prepare("UPDATE online_orders SET used=0, used_room='' WHERE order_no=?1 AND used_room=?2")
-        .bind(order.order_no, roomId).run();
-    } catch (rollbackErr) { console.error("入住失败后的业务回滚失败", rollbackErr); }
-    const replay = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(() => null);
-    if (replay) { let data={}; try { data=JSON.parse(replay.result_json||"{}"); } catch {} return jsonResp({ ok:true, replay:true, ...data }); }
-    console.error("服务端入住记账失败", err);
-    return fail("入住记账未完成，请刷新房态确认后重试。" + (err?.message || ""), 409);
+    const committed=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+    if(!committed){
+      return fail("房间、订单或外设库存状态已发生变化，入住未完成，数据库已回滚，请刷新后重试",409);
+    }
+    let saved={};try{saved=JSON.parse(committed.result_json||"{}");}catch{}
+    return jsonResp({ok:true,...saved,stay,ledger});
+  }catch(err){
+    const replay=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(()=>null);
+    if(replay){let data={};try{data=JSON.parse(replay.result_json||"{}");}catch{}return jsonResp({ok:true,replay:true,...data});}
+    console.error("服务端入住原子事务失败",err);
+    return fail("入住未完成，数据库事务已回滚，请刷新房态后重试",409);
   }
 }
