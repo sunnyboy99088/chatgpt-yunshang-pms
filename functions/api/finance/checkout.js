@@ -61,12 +61,12 @@ export async function onRequestPost(context) {
     ledger, returnedPeripherals: borrowed.map(x => ({ periId: String(x.periId), name: String(x.name), qty: Number(x.qty) }))
   };
 
-  // 先以原入住 JSON 做条件占位；随后所有流水、日志和幂等操作同批写入。
-  const claim = await db.prepare("UPDATE rooms SET status='cleaning',stay_json=NULL,updated_at=?1 WHERE room_no=?2 AND status='occupied' AND stay_json=?3")
-    .bind(marker, roomId, room.stay_json).run();
-  if (Number(claim?.meta?.changes || 0) !== 1) return fail("房间状态已发生变化，请刷新后重试", 409);
-
-  const statements = [];
+  // 房态占位与后续财务、库存、审计、幂等写入必须处于同一个 D1 原子 batch。
+  // 首条条件 UPDATE 未命中时，后续语句均以该占位标记为门槛，不会产生部分退房副作用。
+  const statements = [
+    db.prepare("UPDATE rooms SET status='cleaning',stay_json=NULL,updated_at=?1 WHERE room_no=?2 AND status='occupied' AND stay_json=?3")
+      .bind(marker, roomId, room.stay_json)
+  ];
   if (ledger) {
     statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
       SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkout_refund',?10,0,0,?11,?12,'auto_exempt',0
@@ -100,15 +100,12 @@ export async function onRequestPost(context) {
     await db.batch(statements);
     const committed = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
     if (!committed) {
-      await db.prepare("UPDATE rooms SET status='occupied',stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='cleaning' AND updated_at=?4 AND stay_json IS NULL")
-        .bind(room.stay_json, createdAt, roomId, marker).run().catch(e => console.error("退房条件失败回滚异常", e));
       return fail("房间状态已被其他操作改变，退房未完成，请刷新后重试", 409);
     }
     let saved = {}; try { saved = JSON.parse(committed.result_json || "{}"); } catch {}
     return jsonResp({ ok: true, ...saved });
   } catch (err) {
-    await db.prepare("UPDATE rooms SET status='occupied',stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='cleaning' AND updated_at=?4 AND stay_json IS NULL")
-      .bind(room.stay_json, createdAt, roomId, marker).run().catch(e => console.error("退房失败回滚异常", e));
+    // D1 batch 失败会整体回滚，房态占位也不会单独残留；不再执行可能覆盖并发新状态的补偿式回滚。
     const replay = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(() => null);
     if (replay) { let x = {}; try { x = JSON.parse(replay.result_json || "{}"); } catch {} return jsonResp({ ok: true, replay: true, ...x }); }
     console.error("服务端退房结算失败", err);
