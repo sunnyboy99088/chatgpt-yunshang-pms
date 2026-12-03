@@ -105,7 +105,8 @@ export async function onRequestPost(context){
  const old={bizDate:ledger.biz_date,shift:ledger.shift,receiptBizDate:ledger.receipt_biz_date||ledger.biz_date,receiptShift:ledger.receipt_shift||ledger.shift,locked:Boolean(ledger.locked)};
  const targetMeta=targets.find(x=>x.bizDate===targetBizDate&&x.shiftName===targetShift);
  const newLocked=targetMeta?.closed?1:0;
- const result={adjustmentId,ledgerId,roomId:ledger.room_id,guestName:ledger.guest_name,old,target:{bizDate:targetBizDate,shift:targetShift},receipt:{bizDate:receiptBizDate,shift:receiptShift},newLocked:Boolean(newLocked),fee:Number(ledger.fee)||0,deposit:Number(ledger.deposit)||0};
+ const syncVersion=String(Date.now());
+  const result={adjustmentId,ledgerId,roomId:ledger.room_id,guestName:ledger.guest_name,old,target:{bizDate:targetBizDate,shift:targetShift},receipt:{bizDate:receiptBizDate,shift:receiptShift},newLocked:Boolean(newLocked),fee:Number(ledger.fee)||0,deposit:Number(ledger.deposit)||0,version:syncVersion};
  try{
   await db.batch([
    db.prepare('INSERT INTO ledger_attribution_authorizations(ledger_id,authorization_token) VALUES(?1,?2)').bind(ledgerId,token),
@@ -122,7 +123,11 @@ export async function onRequestPost(context){
     .bind(`attribution:${adjustmentId}`,ledgerId,Number(ledger.fee)||0,Number(ledger.deposit)||0,targetBizDate,targetShift,user.id,user.displayName,at,JSON.stringify({old,target:result.target,receipt:result.receipt,reason}),adjustmentId),
    db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
      SELECT ?1,?2,'shift_attribution',?3,?4,?5,?6,'admin',?7,?8 WHERE EXISTS(SELECT 1 FROM ledger_attribution_adjustments WHERE adjustment_id=?9)`)
-    .bind(opId,key,ledgerId,ledger.room_id,user.id,user.displayName,at,JSON.stringify(result),adjustmentId)
+    .bind(opId,key,ledgerId,ledger.room_id,user.id,user.displayName,at,JSON.stringify(result),adjustmentId),
+    db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at)
+      SELECT 'syncVersion',?1,?2 WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?3)
+      ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`)
+     .bind(JSON.stringify(syncVersion),at,key)
   ]);
   const check=await db.prepare('SELECT id,biz_date,shift,receipt_biz_date,receipt_shift,admin_adjustment_token FROM ledger_records WHERE id=?1').bind(ledgerId).first();
   const adjustment=await db.prepare('SELECT adjustment_id FROM ledger_attribution_adjustments WHERE adjustment_id=?1').bind(adjustmentId).first();
