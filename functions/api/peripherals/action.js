@@ -38,8 +38,10 @@ export async function onRequestPost(c){
   }
   if(action==="cafe_borrow"){
    if(b.bulk===true&&!manager)return fail("网吧外设批量租借仅主管及超级管理员可办理",403);
-   const guest=txt(b.guestName,100),machine=txt(b.machineNo,50),card=txt(b.idCard,30),phone=txt(b.phone,30),channel=txt(b.channel,80),rent=Number(b.rentFee),deposit=Number(b.deposit||0);
-   if(!p||!p.active||!guest||!machine||!card||!phone||!channel||!Number.isInteger(qty)||qty<1||qty>50||!Number.isFinite(rent)||rent<0||rent>Number(p.rent_fee||0)*qty||!Number.isFinite(deposit)||deposit<0)return fail("网吧租借资料无效");
+   const guest=txt(b.guestName,100),machine=txt(b.machineNo,50),card=txt(b.idCard,30).toUpperCase(),phone=txt(b.phone,30),channel=txt(b.channel,80),rent=Number(b.rentFee),deposit=Number(b.deposit||0);
+   if(!p||!p.active||!guest||!machine||!/^\\d{17}[0-9X]$/.test(card)||!/^1[3-9]\\d{9}$/.test(phone)||!channel||!Number.isInteger(qty)||qty<1||qty>50||!Number.isFinite(rent)||rent<0||rent>Number(p.rent_fee||0)*qty||!Number.isFinite(deposit)||deposit<0||deposit>100000)return fail("网吧租借资料无效");
+   const channelRow=await db.prepare("SELECT name FROM payment_channels WHERE name=?1 AND channel_type='offline' AND enabled=1").bind(channel).first();
+   if(!channelRow)return fail("网吧租借收款渠道不存在或已停用",409);
    const s=await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND active=1 AND available>=?1").bind(qty,id).run();if(s.meta.changes!==1)return fail("可借库存不足",409);
    const rentalId=`CF${crypto.randomUUID().replace(/-/g,"")}`;try{await db.batch([db.prepare(`INSERT INTO cafe_rentals(id,guest_name,id_card,phone,machine_no,peri_id,peri_name,qty,rent_fee,deposit,channel,rent_time,operator) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`).bind(rentalId,guest,card,phone,machine,id,p.name,qty,Math.round(rent*100)/100,Math.round(deposit*100)/100,channel,at,u.displayName),log(p.name,"借出",qty,p.total,"网吧",`${machine}机`,guest,rent),audit(action,p.name,qty,{rentalId,guest,machine,rent,deposit})]);}catch(err){await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(qty,id).run().catch(()=>{});throw err;}return jsonResp({ok:true,rental:{id:rentalId,guestName:guest,idCard:card,phone,machineNo:machine,periId:id,periName:p.name,qty,rentFee:rent,deposit,channel,rentTime:at,operator:u.displayName}});
   }
