@@ -93,23 +93,39 @@ export async function onRequestPost(c){
   }
   if(action==="cafe_return"||action==="cafe_damage"){
    if(!manager)return fail("网吧外设归还及报损仅主管及超级管理员可办理",403);
-   const rid=txt(b.rentalId,100),cf=await db.prepare("SELECT * FROM cafe_rentals WHERE id=?1").bind(rid).first();if(!cf)return fail("网吧租赁记录不存在",404);const n=qty||num(cf.qty);if(!Number.isInteger(n)||n<1||n>num(cf.qty))return fail("归还数量无效");
-   const fault=action==="cafe_damage"?txt(b.fault,500):"";if(action==="cafe_damage"&&!fault)return fail("报损必须填写故障说明");
-   const claim=n===num(cf.qty)?await db.prepare("DELETE FROM cafe_rentals WHERE id=?1 AND qty=?2").bind(rid,cf.qty).run():await db.prepare("UPDATE cafe_rentals SET qty=qty-?1 WHERE id=?2 AND qty=?3").bind(n,rid,cf.qty).run();
-   if(Number(claim?.meta?.changes||0)!==1)return fail("该租赁记录已被其他操作更新，请刷新后重试",409);
-   let incidentId="";
-   try{
-    if(action==="cafe_return")await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(n,cf.peri_id).run();
-    else{incidentId=`PI${crypto.randomUUID().replace(/-/g,"")}`;await db.prepare("UPDATE peripherals SET damaged=damaged+?1 WHERE id=?2").bind(n,cf.peri_id).run();await db.prepare(`INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,source_label,guest_name,fault,status,created_time,operator) VALUES(?1,'damage',?2,?3,?4,?5,?6,?7,'pending',?8,?9)`).bind(incidentId,cf.peri_id,cf.peri_name,n,`网吧 ${cf.machine_no}机`,cf.guest_name,fault,at,u.displayName).run();}
-    await db.batch([log(cf.peri_name,action==="cafe_return"?"归还":`损坏报损：${fault}`,n,0,"网吧",`${cf.machine_no}机`,cf.guest_name,0,cf.peri_id),audit(action,cf.peri_name,n,{rentalId:rid,incidentId})]);
-   }catch(err){
-    if(action==="cafe_return")await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND available>=?1").bind(n,cf.peri_id).run().catch(()=>{});
-    if(incidentId){await db.prepare("DELETE FROM peripheral_incidents WHERE id=?1").bind(incidentId).run().catch(()=>{});await db.prepare("UPDATE peripherals SET damaged=MAX(0,damaged-?1) WHERE id=?2").bind(n,cf.peri_id).run().catch(()=>{});}
-    if(n===num(cf.qty))await db.prepare(`INSERT OR IGNORE INTO cafe_rentals(id,guest_name,id_card,phone,machine_no,peri_id,peri_name,qty,rent_fee,deposit,channel,rent_time,operator) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`).bind(cf.id,cf.guest_name,cf.id_card,cf.phone,cf.machine_no,cf.peri_id,cf.peri_name,cf.qty,cf.rent_fee,cf.deposit,cf.channel,cf.rent_time,cf.operator).run().catch(()=>{});
-    else await db.prepare("UPDATE cafe_rentals SET qty=?1 WHERE id=?2").bind(cf.qty,rid).run().catch(()=>{});
-    throw err;
+   const rid=txt(b.rentalId,100),cf=await db.prepare("SELECT * FROM cafe_rentals WHERE id=?1").bind(rid).first();
+   if(!cf)return fail("网吧租赁记录不存在",404);
+   const n=qty||num(cf.qty);
+   if(!Number.isInteger(n)||n<1||n>num(cf.qty))return fail("归还数量无效");
+   const fault=action==="cafe_damage"?txt(b.fault,500):"";
+   if(action==="cafe_damage"&&!fault)return fail("报损必须填写故障说明");
+   const full=n===num(cf.qty),incidentId=action==="cafe_damage"?"PI"+crypto.randomUUID().replace(/-/g,""):"";
+   const pp=await db.prepare("SELECT * FROM peripherals WHERE id=?1").bind(cf.peri_id).first();
+   if(!pp)return fail("外设不存在",404);
+   const expectedAvailable=num(pp.available)+(action==="cafe_return"?n:0);
+   const expectedDamaged=num(pp.damaged)+(action==="cafe_damage"?n:0);
+   const statements=[full
+    ?db.prepare("DELETE FROM cafe_rentals WHERE id=?1 AND qty=?2").bind(rid,cf.qty)
+    :db.prepare("UPDATE cafe_rentals SET qty=qty-?1 WHERE id=?2 AND qty=?3").bind(n,rid,cf.qty)];
+   if(action==="cafe_return")statements.push(db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(n,cf.peri_id));
+   else{
+    statements.push(db.prepare("UPDATE peripherals SET damaged=damaged+?1 WHERE id=?2").bind(n,cf.peri_id));
+    statements.push(db.prepare("INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,source_label,guest_name,fault,status,created_time,operator) SELECT ?1,'damage',?2,?3,?4,?5,?6,?7,'pending',?8,?9 WHERE "+(full?"NOT EXISTS(SELECT 1 FROM cafe_rentals WHERE id=?10)":"EXISTS(SELECT 1 FROM cafe_rentals WHERE id=?10 AND qty=?11)")).bind(...(full?[incidentId,cf.peri_id,cf.peri_name,n,"网吧 "+cf.machine_no+"机",cf.guest_name,fault,at,u.displayName,rid]:[incidentId,cf.peri_id,cf.peri_name,n,"网吧 "+cf.machine_no+"机",cf.guest_name,fault,at,u.displayName,rid,num(cf.qty)-n])));
    }
-   return jsonResp({ok:true,remainingQty:num(cf.qty)-n});
+   statements.push(log(cf.peri_name,action==="cafe_return"?"归还":"损坏报损："+fault,n,num(pp.total),"网吧",cf.machine_no+"机",cf.guest_name,0,cf.peri_id));
+   const gate=action==="cafe_damage"
+    ? "AND EXISTS(SELECT 1 FROM peripheral_incidents WHERE id=?5)"
+    : "";
+   const auditBinds=action==="cafe_damage"
+    ? [eventId,cf.peri_id,expectedAvailable,expectedDamaged,incidentId,action,cf.peri_name,n,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify({rentalId:rid,incidentId,remainingQty:num(cf.qty)-n})]
+    : [eventId,cf.peri_id,expectedAvailable,expectedDamaged,action,cf.peri_name,n,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify({rentalId:rid,remainingQty:num(cf.qty)-n})];
+   statements.push(db.prepare("INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json) SELECT ?1,CASE WHEN EXISTS(SELECT 1 FROM peripherals WHERE id=?2 AND available=?3 AND damaged=?4) "+gate+" THEN ?"+(action==="cafe_damage"?"6":"5")+" ELSE NULL END,?"+(action==="cafe_damage"?"7":"6")+",?"+(action==="cafe_damage"?"8":"7")+",?"+(action==="cafe_damage"?"9":"8")+",?"+(action==="cafe_damage"?"10":"9")+",?"+(action==="cafe_damage"?"11":"10")+",?"+(action==="cafe_damage"?"12":"11")+",?"+(action==="cafe_damage"?"13":"12")+",?"+(action==="cafe_damage"?"14":"13")+",?"+(action==="cafe_damage"?"15":"14")).bind(...auditBinds));
+   try{
+    await db.batch(statements);
+    const saved=await db.prepare("SELECT event_id FROM inventory_audit_events WHERE event_id=?1").bind(eventId).first();
+    if(!saved)return fail("租赁或库存状态已变化，操作未完成，请刷新后重试",409);
+    return jsonResp({ok:true,remainingQty:num(cf.qty)-n,incidentId});
+   }catch(err){console.error("网吧外设归还/报损事务失败",err);return fail("操作未完成，租赁、库存、报损记录和流水均已回滚，请刷新后重试",409);}
   }
   if(action==="stock_adjust"){
    if(!p)return fail("外设不存在",404);
