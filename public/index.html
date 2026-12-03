@@ -3085,14 +3085,7 @@ async function cancelReservation(roomId) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.ok) throw new Error(data.error || `取消预订失败（HTTP ${response.status}）`);
     delete window.__reservationCancelKeys[roomId];
-    if (data.ledger) state.ledger.unshift(data.ledger);
-    if (room.stay?.orderNo) {
-      const ord = state.onlineOrders.find(o => o.orderNo === room.stay.orderNo);
-      if (ord) ord.reservedRoom = '';
-    }
-    room.status = 'free';
-    room.stay = null;
-    await pushStateToCloudDb();
+    await refreshMainServerStateAfterAdminAction();
     renderAll();
     showToast(`${roomId}房预订已取消${data.ledger ? '，预收款退款流水已由服务端生成' : ''}`, 'success');
   } catch (err) {
@@ -5591,7 +5584,7 @@ async function submitShiftAttribution(){
  if(!ledgerId||!bizDate||!receiptBizDate||reason.length<4){showToast('请完整选择班次并填写调整原因','error');return;}
  try{const res=await fetch('/api/finance/shift-attribution',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ledgerId,targetBizDate:bizDate,targetShift:shift,receiptBizDate,receiptShift,reason,idempotencyKey:'sa_'+crypto.randomUUID().replace(/-/g,'')})});const data=await res.json().catch(()=>({}));if(!res.ok||!data.ok)throw new Error(data.error||'班次业务归属调整失败');document.getElementById('pmsShiftAttributionModal')?.remove();await refreshMainServerStateAfterAdminAction();showToast('班次业务归属调整完成，相关已交班班次差款已重新计算','success');renderAll();}catch(e){showToast(e.message||'班次业务归属调整失败','error');}
 }
-async function refreshMainServerStateAfterAdminAction(){const res=await fetch('/api/bootstrap',{cache:'no-store'});const data=await res.json();if(!res.ok||!data.ok||!data.state)throw new Error(data.error||'刷新业务数据失败');applyServerStatePreservingSession(data.state);}
+async function refreshMainServerStateAfterAdminAction(){const res=await fetch('/api/bootstrap',{cache:'no-store'});const data=await res.json();if(!res.ok||!data.ok||!data.state)throw new Error(data.error||'刷新业务数据失败');if(data.version)__pmsDbVersion=data.version;applyServerStatePreservingSession(data.state);}
 function showActualCheckoutCorrection(ledgerId){
  if(state.role!=='admin'){showToast('实际退房时间修正仅超级管理员可以操作','error');return;}
  const ledger=state.ledger.find(x=>x.id===ledgerId);const room=ledger&&state.rooms.find(x=>x.id===ledger.roomId&&x.status==='occupied'&&x.stay);
@@ -6190,8 +6183,17 @@ async function loadTopbarShiftContext() {
 }
 
 async function persistSettingsState() {
-  try { await pushStateToCloudDb(); renderAll(); }
-  catch (e) { showToast(e.message || '设置保存失败，请刷新核对', 'error'); }
+  try {
+    const res = await fetch('/api/payment-channels', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'replace', channels:state.offlineChannels}) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || '线下收款渠道保存失败');
+    if (data.version) __pmsDbVersion = data.version;
+    state.offlineChannels = (data.channels || []).map(c => ({id:c.id,name:c.name,enabled:!!c.enabled}));
+    renderAll();
+  } catch (e) {
+    showToast(e.message || '设置保存失败，请刷新核对', 'error');
+    await refreshMainServerStateAfterAdminAction().catch(() => {});
+  }
 }
 
 function moveOfflineChannel(id, delta) {
@@ -6442,179 +6444,36 @@ function renderAll() {
 
 reconcileAllPeripherals();
 
-// ==================== Cloudflare D1 认证会话 + 12表并发实时同步引擎 ====================
+// ==================== Cloudflare D1 只读快照 + 版本轮询 ====================
 let __pmsDbVersion = '';
-let __pmsSyncDebounce = null;
-let __pmsSyncInFlight = false;
-let __pmsPendingDirty = false;
-let __pmsHasConflict = false;
-let __pmsApplyingServerState = false;
-let __pmsObservedState = null;
-
-// Only these root-level state branches are persisted in D1. UI filters, modal
-// context, pagination and login/session flags remain browser-local.
-const __pmsPersistentKeys = new Set([
-  'currentCashier',
-  'offlineChannels', 'otaPlatforms', 'peripheralCategories', 'peripherals',
-  'damageList', 'repairItems', 'cafeRentals', 'peripheralBorrowLogs',
-  'peripheralStockLogs', 'onlineOrders', 'rooms', 'ledger',
-]);
-
-function observePmsState(target, rootKey = '', cache = new WeakMap()) {
-  if (!target || typeof target !== 'object') return target;
-  if (cache.has(target)) return cache.get(target);
-  const proxy = new Proxy(target, {
-    get(obj, key, receiver) {
-      return observePmsState(Reflect.get(obj, key, receiver), rootKey || String(key), cache);
-    },
-    set(obj, key, value, receiver) {
-      const oldValue = obj[key];
-      const ok = Reflect.set(obj, key, value, receiver);
-      if (ok && oldValue !== value && !__pmsApplyingServerState && __pmsPersistentKeys.has(rootKey || String(key))) {
-        schedulePmsStateSave();
-      }
-      return ok;
-    },
-    deleteProperty(obj, key) {
-      const existed = Object.prototype.hasOwnProperty.call(obj, key);
-      const ok = Reflect.deleteProperty(obj, key);
-      if (ok && existed && !__pmsApplyingServerState && __pmsPersistentKeys.has(rootKey)) schedulePmsStateSave();
-      return ok;
-    }
-  });
-  cache.set(target, proxy);
-  return proxy;
-}
-
-function schedulePmsStateSave() {
-  if (!state?.isLoggedIn || typeof pushStateToCloudDb !== 'function') return;
-  clearTimeout(__pmsSyncDebounce);
-  __pmsSyncDebounce = setTimeout(() => {
-    pushStateToCloudDb().catch(err => {
-      console.error('自动保存 D1 失败:', err);
-      if (typeof showToast === 'function') showToast(`数据保存失败：${err.message}`, 'error');
-    });
-  }, 450);
-}
 
 function applyServerStatePreservingSession(serverState) {
   if (!serverState) return;
-  const keepLogin = state.isLoggedIn;
-  const keepRole = state.role;
-  const keepUser = state.currentUserLabel;
-  const keepPage = state.currentPage;
-  const keepRoomFilter = state.roomFilter;
-  const keepPeriCat = state.periCategoryFilter;
-  const keepPeriSearch = state.periSearchQuery;
-  const keepPeriFlowTab = state.periFlowTab;
-  const keepCafeCat = state.cafePeriCategoryFilter;
-  const keepModalCtx = state.modalCtx;
-
-  __pmsApplyingServerState = true;
-  state = observePmsState(Object.assign({}, state, serverState));
-  state.isLoggedIn = keepLogin;
-  state.role = keepRole;
-  state.currentUserLabel = keepUser;
-  state.currentPage = keepPage;
-  state.roomFilter = keepRoomFilter;
-  state.periCategoryFilter = keepPeriCat;
-  state.periSearchQuery = keepPeriSearch;
-  state.periFlowTab = keepPeriFlowTab;
-  state.cafePeriCategoryFilter = keepCafeCat;
-  state.modalCtx = keepModalCtx;
+  const keep = {
+    isLoggedIn:state.isLoggedIn, role:state.role, currentUserLabel:state.currentUserLabel,
+    currentPage:state.currentPage, roomFilter:state.roomFilter, periCategoryFilter:state.periCategoryFilter,
+    periSearchQuery:state.periSearchQuery, periFlowTab:state.periFlowTab,
+    cafePeriCategoryFilter:state.cafePeriCategoryFilter, modalCtx:state.modalCtx
+  };
+  state = Object.assign({}, state, serverState, keep);
   reconcileAllPeripherals();
-  __pmsApplyingServerState = false;
 }
 
 async function initCloudDatabaseSync() {
   try {
-    const res = await fetch('/api/bootstrap', { cache: 'no-store' });
+    const res = await fetch('/api/bootstrap', {cache:'no-store'});
     if (res.status === 401) return;
     const data = await res.json();
-    if (!res.ok || !data || !data.ok) throw new Error(data?.error || `读取数据库失败 (HTTP ${res.status})`);
-    if (data.initialized && data.state) {
-      __pmsDbVersion = data.version || '';
-      applyServerStatePreservingSession(data.state);
-      if (state.isLoggedIn) renderAll();
-    } else {
-      await pushStateToCloudDb();
-    }
+    if (!res.ok || !data?.ok) throw new Error(data?.error || `读取数据库失败 (HTTP ${res.status})`);
+    if (!data.initialized || !data.state) throw new Error('数据库尚未初始化，请先完成数据库初始化');
+    __pmsDbVersion = data.version || '';
+    applyServerStatePreservingSession(data.state);
+    if (state.isLoggedIn) renderAll();
     await loadTopbarShiftContext();
-    if (!window.__pmsShiftPollTimer) window.__pmsShiftPollTimer = setInterval(() => {
-      if (state.isLoggedIn) loadTopbarShiftContext();
-    }, 30000);
+    if (!window.__pmsShiftPollTimer) window.__pmsShiftPollTimer = setInterval(() => { if(state.isLoggedIn) loadTopbarShiftContext(); },30000);
   } catch (err) {
-    console.warn('同步初始化异常:', err);
-    if (typeof showToast === 'function') showToast(`数据库初始化/读取失败：${err.message}`, 'error');
-  }
-}
-
-async function pushStateToCloudDb() {
-  if (!state.isLoggedIn) return;
-  clearTimeout(__pmsSyncDebounce);
-  __pmsSyncDebounce = null;
-  if (__pmsSyncInFlight) {
-    __pmsPendingDirty = true;
-    return;
-  }
-  __pmsSyncInFlight = true;
-  __pmsPendingDirty = false;
-  try {
-    const res = await fetch('/api/bootstrap', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ state, version: __pmsDbVersion })
-    });
-    if (res.status === 401) {
-      state.isLoggedIn = false;
-      document.getElementById('appShell').classList.remove('active');
-      document.getElementById('loginScreen').style.display = 'flex';
-      showToast('登录会话已过期，请重新输入账号密码登录', 'warn');
-      return;
-    }
-    const data = await res.json();
-    if (!res.ok || !data || !data.ok) {
-      if (res.status === 409 && data?.busy) {
-        __pmsPendingDirty = true;
-        return;
-      }
-      if (res.status === 409 && data?.conflict) {
-        __pmsHasConflict = true;
-        throw new Error(data.error || '数据版本冲突，请刷新页面后重试');
-      }
-      throw new Error(data?.error || data?.message || `同步失败 (HTTP ${res.status})`);
-    }
-    if (data.version) {
-      __pmsDbVersion = data.version;
-    }
-  } catch (err) {
-    console.warn('写入 D1 数据库失败:', err);
-    throw err;
-  } finally {
-    __pmsSyncInFlight = false;
-    if (__pmsPendingDirty) {
-      __pmsPendingDirty = false;
-      schedulePmsStateSave();
-    }
-  }
-}
-
-async function syncAfterMutation(options = {}) {
-  const { awaitCloud = false, rerender = true } = options;
-  if (rerender) {
-    renderAll();
-  }
-  if (!state.isLoggedIn || typeof pushStateToCloudDb !== 'function') return;
-
-  if (awaitCloud) {
-    await pushStateToCloudDb();
-  } else {
-    clearTimeout(__pmsSyncDebounce);
-    __pmsSyncDebounce = setTimeout(() => {
-      pushStateToCloudDb().catch(err => {
-        console.warn('后台同步失败:', err);
-      });
-    }, 220);
+    console.warn('同步初始化异常:',err);
+    if (typeof showToast === 'function') showToast(`数据库初始化/读取失败：${err.message}`,'error');
   }
 }
 
@@ -6636,7 +6495,7 @@ async function restoreExistingAuthSession() {
 }
 
 setInterval(async () => {
-  if (!state.isLoggedIn || __pmsSyncInFlight || __pmsPendingDirty || __pmsSyncDebounce || __pmsHasConflict) return;
+  if (!state.isLoggedIn) return;
   const anyModalOpen = document.querySelector('.modal-backdrop.open');
   if (anyModalOpen) return;
   try {
