@@ -42,11 +42,13 @@ export async function onRequestPost(context) {
       if (!['admin','director'].includes(user.role)) return fail("无权修改房间配置",403);
       const pc = body.pc || {};
       if (user.role === "director") {
-        await db.batch([
-          db.prepare("UPDATE rooms SET pc_cpu=?1,pc_gpu=?2,pc_monitor=?3,pc_ram=?4,updated_at=?5 WHERE id=?6")
-            .bind(clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),now,room.id),
-          bumpVersion()
+        const result = await db.batch([
+          db.prepare("UPDATE rooms SET pc_cpu=?1,pc_gpu=?2,pc_monitor=?3,pc_ram=?4,updated_at=?5 WHERE id=?6 AND updated_at IS ?7 AND status=?8 AND stay_json IS ?9")
+            .bind(clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),now,room.id,room.updated_at,room.status,room.stay_json),
+          db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) SELECT 'syncVersion',?1,?2 WHERE changes()=1 ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at")
+            .bind(JSON.stringify(String(Date.now())),now)
         ]);
+        if (Number(result?.[0]?.meta?.changes || 0) !== 1) return fail("房间资料已被其他操作更新，请刷新后重试",409);
       } else {
         const newNo=clean(body.newRoomNo,40)||roomNo, type=clean(body.type,80)||room.type;
         const hasDayPrice = body.dayPrice !== undefined && body.dayPrice !== null && body.dayPrice !== "";
@@ -60,15 +62,19 @@ export async function onRequestPost(context) {
           const dup=await db.prepare("SELECT 1 FROM rooms WHERE room_no=?1 AND id<>?2").bind(newNo,room.id).first();
           if(dup) return fail("新房号已存在",409);
         }
-        await db.batch([
+        const result = await db.batch([
           db.prepare(`UPDATE rooms SET room_no=?1,type=?2,pc_cpu=?3,pc_gpu=?4,pc_monitor=?5,pc_ram=?6,
-            today_day_price=?7,default_day_price=?8,today_hour_price=?9,default_hour_price=?10,updated_at=?11 WHERE id=?12`)
-            .bind(newNo,type,clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),dayPrice,defaultDayPrice,hourPrice,defaultHourPrice,now,room.id),
+            today_day_price=?7,default_day_price=?8,today_hour_price=?9,default_hour_price=?10,updated_at=?11
+            WHERE id=?12 AND updated_at IS ?13 AND status=?14 AND stay_json IS ?15`)
+            .bind(newNo,type,clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),dayPrice,defaultDayPrice,hourPrice,defaultHourPrice,now,room.id,room.updated_at,room.status,room.stay_json),
+          db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) SELECT 'syncVersion',?1,?2 WHERE changes()=1 ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at")
+            .bind(JSON.stringify(String(Date.now())),now),
           ...(newNo!==roomNo ? [
-            db.prepare("UPDATE online_orders SET reserved_room=?1 WHERE reserved_room=?2").bind(newNo,roomNo)
-          ] : []),
-          bumpVersion()
+            db.prepare("UPDATE online_orders SET reserved_room=?1 WHERE reserved_room=?2 AND EXISTS(SELECT 1 FROM rooms WHERE id=?3 AND room_no=?1 AND updated_at=?4)")
+              .bind(newNo,roomNo,room.id,now)
+          ] : [])
         ]);
+        if (Number(result?.[0]?.meta?.changes || 0) !== 1) return fail("房间资料已被其他操作更新，请刷新后重试",409);
       }
       return jsonResp({ok:true});
     }
@@ -77,11 +83,14 @@ export async function onRequestPost(context) {
       if (user.role !== "admin") return fail("仅超级管理员可修改房价",403);
       const values = [body.todayDayPrice, body.todayHourPrice, body.defaultDayPrice, body.defaultHourPrice].map(Number);
       if (values.some(v => !Number.isFinite(v) || v < 0 || v > 100000)) return fail("房价必须在0至100000元之间");
-      await db.batch([
-        db.prepare(`UPDATE rooms SET today_day_price=?1,max_check_in_days=?2,today_hour_price=?3,default_day_price=?4,default_hour_price=?5,updated_at=?6 WHERE id=?7`)
-          .bind(values[0],Math.max(1,Math.min(60,Number(body.maxCheckInDays)||1)),values[1],values[2],values[3],now,room.id),
-        bumpVersion()
+      const result = await db.batch([
+        db.prepare(`UPDATE rooms SET today_day_price=?1,max_check_in_days=?2,today_hour_price=?3,default_day_price=?4,default_hour_price=?5,updated_at=?6
+          WHERE id=?7 AND updated_at IS ?8 AND status=?9 AND stay_json IS ?10`)
+          .bind(values[0],Math.max(1,Math.min(60,Number(body.maxCheckInDays)||1)),values[1],values[2],values[3],now,room.id,room.updated_at,room.status,room.stay_json),
+        db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) SELECT 'syncVersion',?1,?2 WHERE changes()=1 ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at")
+          .bind(JSON.stringify(String(Date.now())),now)
       ]);
+      if (Number(result?.[0]?.meta?.changes || 0) !== 1) return fail("房间资料已被其他操作更新，请刷新后重试",409);
       return jsonResp({ok:true});
     }
 
