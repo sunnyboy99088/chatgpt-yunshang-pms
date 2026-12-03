@@ -6623,6 +6623,7 @@ restoreExistingAuthSession();
   });
   const timers = new WeakMap();
   const requests = new WeakMap();
+  const previousValues = new WeakMap();
 
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
     "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
@@ -6724,9 +6725,35 @@ restoreExistingAuthSession();
     const input = event.target;
     const config = fieldMap[input?.id];
     if (!config) return;
+    const currentValue = String(input.value || "");
+    const previousValue = previousValues.get(input);
+    previousValues.set(input, currentValue);
+
     clearTimeout(timers.get(input));
     requests.get(input)?.abort();
     closeList(input);
+
+    // 用户通过 Backspace/Delete 清空任一资料字段时，同组另外两个字段同步清空，
+    // 防止姓名、身份证、手机号分别残留为不同客户的信息。
+    if (previousValue && !currentValue) {
+      const ids = groups[config.group];
+      [ids.name, ids.idCard, ids.phone].forEach(id => {
+        if (id === input.id) return;
+        const peer = document.getElementById(id);
+        if (!peer) return;
+        clearTimeout(timers.get(peer));
+        requests.get(peer)?.abort();
+        closeList(peer);
+        peer.value = "";
+        previousValues.set(peer, "");
+      });
+      if (config.field === "idCard") {
+        const hint = document.getElementById(ids.hint);
+        if (hint) hint.textContent = "请输入完整18位身份证号后自动核验";
+      }
+      return;
+    }
+
     // 手机号/身份证输入过程中不触发查询，完整输入后才查询。
     timers.set(input, setTimeout(() => lookup(input, config.group, config.field), 320));
   });
