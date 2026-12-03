@@ -6560,6 +6560,116 @@ setInterval(async () => {
 syncStatDateDefaultsToToday(true);
 restoreExistingAuthSession();
 
+/* 历史客户资料自动匹配：入住、预订、网吧外设租赁共用 */
+(function initGuestAutoMatch() {
+  const groups = {
+    checkin: { name: "ciGuestName", idCard: "ciGuestIdCard", phone: "ciGuestPhone", hint: "ciIdVerifyHint", required: true },
+    reserve: { name: "resGuestName", idCard: "resGuestIdCard", phone: "resGuestPhone", hint: "resIdVerifyHint", required: false },
+    cafe: { name: "cafeGuestName", idCard: "cafeIdCard", phone: "cafePhone", hint: "cafeIdVerifyHint", required: true }
+  };
+  const fieldMap = {};
+  Object.entries(groups).forEach(([group, ids]) => {
+    ["name", "idCard", "phone"].forEach(field => { fieldMap[ids[field]] = { group, field }; });
+  });
+  const timers = new WeakMap();
+  const requests = new WeakMap();
+
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+  }[c]));
+
+  function closeList(input) {
+    const list = input?.parentElement?.querySelector(".pms-guest-match-list");
+    if (list) list.remove();
+  }
+
+  function fillGroup(ids, record) {
+    const name = document.getElementById(ids.name);
+    const card = document.getElementById(ids.idCard);
+    const phone = document.getElementById(ids.phone);
+    if (name && record.guestName) name.value = record.guestName;
+    if (card && record.idCard) card.value = record.idCard;
+    if (phone && record.phone) phone.value = record.phone;
+    if (card && card.value) {
+      if (ids.name === "cafeGuestName" && typeof onCafeIdCardInput === "function") onCafeIdCardInput();
+      else if (typeof onIdCardInput === "function") onIdCardInput(ids.idCard, ids.hint, ids.required);
+    }
+  }
+
+  function showChoices(input, ids, records) {
+    closeList(input);
+    const parent = input.closest(".form-group") || input.parentElement;
+    if (!parent) return;
+    if (!parent.style.position) parent.style.position = "relative";
+    const list = document.createElement("div");
+    list.className = "pms-guest-match-list";
+    list.innerHTML = '<div class="pms-guest-match-title">找到多条历史客户资料，请选择正确的一条</div>' +
+      records.map((r, i) => `<button type="button" class="pms-guest-match-option" data-index="${i}">
+        <strong>${esc(r.guestName || "未记录姓名")}</strong>
+        <span>身份证：${esc(r.idCard || "未记录")}　手机号：${esc(r.phone || "未记录")}</span>
+        <small>来源：${esc((r.sources || []).join("、"))}</small>
+      </button>`).join("");
+    list.addEventListener("mousedown", event => {
+      const button = event.target.closest("[data-index]");
+      if (!button) return;
+      event.preventDefault();
+      const record = records[Number(button.dataset.index)];
+      if (record) fillGroup(ids, record);
+      closeList(input);
+    });
+    parent.appendChild(list);
+  }
+
+  async function lookup(input, group, field) {
+    const ids = groups[group];
+    const q = input.value.trim();
+    closeList(input);
+    const min = field === "name" ? 2 : 4;
+    if (q.length < min) return;
+    const controller = new AbortController();
+    requests.set(input, controller);
+    try {
+      const response = await fetch(`/api/customer-lookup?field=${encodeURIComponent(field)}&q=${encodeURIComponent(q)}`, {
+        credentials: "same-origin", signal: controller.signal
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok || input.value.trim() !== q) return;
+      const records = Array.isArray(data.records) ? data.records : [];
+      if (records.length === 1) fillGroup(ids, records[0]);
+      else if (records.length > 1) showChoices(input, ids, records);
+    } catch (error) {
+      if (error.name !== "AbortError") console.warn("历史客户匹配暂不可用", error);
+    }
+  }
+
+  const style = document.createElement("style");
+  style.textContent = `
+    .pms-guest-match-list{position:absolute;z-index:10050;left:0;right:0;top:calc(100% + 4px);max-height:280px;overflow:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 30px rgba(15,23,42,.18);padding:6px}
+    .pms-guest-match-title{font-size:12px;color:#64748b;padding:7px 9px}
+    .pms-guest-match-option{display:flex;width:100%;flex-direction:column;gap:3px;text-align:left;background:#fff;border:0;border-radius:7px;padding:9px 10px;cursor:pointer;color:#0f172a}
+    .pms-guest-match-option:hover{background:#eff6ff}
+    .pms-guest-match-option span{font-size:12px;color:#334155;word-break:break-all}
+    .pms-guest-match-option small{font-size:11px;color:#64748b}
+  `;
+  document.head.appendChild(style);
+
+  document.addEventListener("input", event => {
+    const input = event.target;
+    const config = fieldMap[input?.id];
+    if (!config) return;
+    clearTimeout(timers.get(input));
+    requests.get(input)?.abort();
+    closeList(input);
+    timers.set(input, setTimeout(() => lookup(input, config.group, config.field), 320));
+  });
+  document.addEventListener("focusout", event => {
+    if (fieldMap[event.target?.id]) setTimeout(() => closeList(event.target), 180);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && fieldMap[event.target?.id]) closeList(event.target);
+  });
+})();
+
 </script>
 </body>
 </html>
