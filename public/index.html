@@ -2225,22 +2225,27 @@ function reconcilePeripheralStock(peri) {
   const borrowed = getLiveBorrowedQtyForPeri(peri.id);
   const repair = getLiveRepairQtyForPeri(peri.id);
   const damaged = getLiveDamagedQtyForPeri(peri.id);
+  const total = Math.max(0, Number(peri.total) || 0);
+
+  // 可借库存以 D1 peripherals.available 为唯一权威值。
+  // 前端只统计在借/维修/报损数量用于校验，绝不能用 total 反算并覆盖 available；
+  // 否则页面可能显示有库存，但服务端借出 API 因 D1 available=0 而拒绝。
+  peri.available = Math.max(0, Number(peri.available) || 0);
   peri.repair = repair;
   peri.damaged = damaged;
 
-  // 不再用在借/维修/报损数量自动抬高总库存；库存异常必须显式暴露，不能静默制造库存。
-  const minRequiredTotal = borrowed + repair + damaged;
-  const total = Math.max(0, Number(peri.total) || 0);
-  peri.available = Math.max(0, total - minRequiredTotal);
-  peri.stockMismatch = total < minRequiredTotal;
+  const accounted = peri.available + borrowed + repair + damaged;
+  const mismatch = accounted !== total;
+  peri.stockMismatch = mismatch;
   return {
     total,
     available: peri.available,
     borrowed,
     repair,
     damaged,
-    mismatch: total < minRequiredTotal,
-    shortage: Math.max(0, minRequiredTotal - total)
+    mismatch,
+    shortage: Math.max(0, accounted - total),
+    unallocated: Math.max(0, total - accounted)
   };
 }
 
