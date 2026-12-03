@@ -2,7 +2,7 @@ import { jsonResp, getAuthenticatedUser } from "../../_auth.js";
 import { getActiveShift } from "../../_shift.js";
 
 const fail = (error, status = 400) => jsonResp({ ok: false, error }, status);
-const clean = (value, max = 60) => String(value ?? "").trim().replace(/\\s+/g, " ").slice(0, max);
+const clean = (value, max = 60) => String(value ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 
 function beijingNow() {
   const parts = new Intl.DateTimeFormat("en-CA", {
