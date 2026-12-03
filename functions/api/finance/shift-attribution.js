@@ -15,9 +15,11 @@ async function listTargets(db,user){
   if(active)map.set(`${active.biz_date}|${active.shift_name}`,{bizDate:active.biz_date,shiftName:active.shift_name,closed:false});
   return [...map.values()].sort((a,b)=>b.bizDate.localeCompare(a.bizDate)||a.shiftName.localeCompare(b.shiftName));
 }
-async function recalcClosedShift(db,bizDate,shiftName){
-  // 一个营业班次允许多次交接；每张交接单只核算自己锁定的流水，不能把整班汇总覆盖到所有交接快照。
+async function buildClosedShiftRecalcStatements(db,bizDate,shiftName){
+  // 一个营业班次允许多次交接；每张交接单只核算自己锁定的流水。
+  // 先读取并计算全部快照更新语句，再由调用方一次性 batch，避免同一调整只更新一部分交班单。
   const handovers=await db.prepare("SELECT handover_id,actual_by_channel_json,locked_ledger_ids_json FROM shift_handover_records WHERE biz_date=?1 AND shift_name=?2 ORDER BY created_at,handover_id").bind(bizDate,shiftName).all();
+  const statements=[];
   for(const handover of (handovers.results||[])){
     const ids=parseJson(handover.locked_ledger_ids_json);
     if(!Array.isArray(ids)||ids.length===0) continue;
@@ -34,9 +36,10 @@ async function recalcClosedShift(db,bizDate,shiftName){
     for(const n of names){pmsTotal+=Number(pms[n]||0);actualTotal+=Number(actual[n]||0);}
     const diff=money(actualTotal-pmsTotal);
     const channelMismatch=[...names].some(n=>Math.abs(money(Number(actual[n]||0)-Number(pms[n]||0)))>0.009);
-    await db.prepare(`UPDATE shift_handover_records SET pms_by_channel_json=?1,pms_offline_total=?2,overage=?3,shortage=?4,channel_mismatch=?5,deposit_net=?6 WHERE handover_id=?7`)
-      .bind(JSON.stringify(pms),money(pmsTotal),Math.max(0,diff),Math.max(0,-diff),channelMismatch?1:0,depositNet,handover.handover_id).run();
+    statements.push(db.prepare(`UPDATE shift_handover_records SET pms_by_channel_json=?1,pms_offline_total=?2,overage=?3,shortage=?4,channel_mismatch=?5,deposit_net=?6 WHERE handover_id=?7`)
+      .bind(JSON.stringify(pms),money(pmsTotal),Math.max(0,diff),Math.max(0,-diff),channelMismatch?1:0,depositNet,handover.handover_id));
   }
+  return statements;
 }
 
 export async function onRequestGet(context){
@@ -113,7 +116,9 @@ export async function onRequestPost(context){
    `${ledger.biz_date}|${ledger.shift}`,`${targetBizDate}|${targetShift}`,
    `${old.receiptBizDate}|${old.receiptShift}`,`${receiptBizDate}|${receiptShift}`
   ]);
-  for(const entry of affectedShifts){const [d,sh]=entry.split('|');await recalcClosedShift(db,d,sh);}
-  return jsonResp({ok:true,...result,recalculated:[{bizDate:ledger.biz_date,shift:ledger.shift},{bizDate:targetBizDate,shift:targetShift}]});
+  const snapshotStatements=[];
+  for(const entry of affectedShifts){const [d,sh]=entry.split('|');snapshotStatements.push(...await buildClosedShiftRecalcStatements(db,d,sh));}
+  if(snapshotStatements.length) await db.batch(snapshotStatements);
+  return jsonResp({ok:true,...result,recalculated:[{bizDate:ledger.biz_date,shift:ledger.shift},{bizDate:targetBizDate,shift:targetShift}],recalculatedHandoverCount:snapshotStatements.length});
  }catch(e){console.error('班次业务归属调整失败',e);return fail('班次业务归属调整失败，请刷新核对后重试',409)}
 }
