@@ -244,6 +244,7 @@ export async function onRequestGet(context) {
         roomId: l.room_id,
         guestName: l.guest_name,
         idCard: l.id_card,
+        phone: l.phone || "",
         payMode: l.pay_mode,
         channel: l.channel,
         bizType: l.biz_type,
@@ -258,8 +259,8 @@ export async function onRequestGet(context) {
 
     };
 
-    // 非管理员身份证号和手机号脱敏；上面的财务权限过滤在脱敏前执行。
-    const responseState = user.role === "admin" ? assembledState : redactSensitiveFields(assembledState);
+    // 已登录的业务账号均可读取办理业务所需的客户资料，供入住、预订和外设租赁匹配使用。
+    const responseState = assembledState;
     return jsonResp({
       ok: true,
       initialized: true,
