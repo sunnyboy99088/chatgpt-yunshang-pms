@@ -19,22 +19,51 @@ export async function onRequestPost(c){
  const log=(name,act,n,total,target="",no="",guest="",amount=0,periId=id)=>{const text=String(act||"");const isBorrow=/借出|入住借出|归还|报损/.test(text);return db.prepare(`INSERT INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator,peri_id,peri_img_snapshot) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,COALESCE((SELECT id FROM peripherals WHERE id=?13 LIMIT 1),''),COALESCE((SELECT img_data FROM peripherals WHERE id=?13 LIMIT 1),''))`).bind(`PL${crypto.randomUUID().replace(/-/g,"")}`,isBorrow?"borrow":"stock",at,target,no,guest,name,text,n,total,Number(amount)||0,u.displayName,periId);};
  try{
   if(action==="room_borrow"||action==="room_return"||action==="room_damage"){
-   const roomId=txt(b.roomId,80),r=await db.prepare("SELECT id,status,stay_json FROM rooms WHERE room_no=?1").bind(roomId).first();if(!r||r.status!=="occupied"||!r.stay_json)return fail("房间当前没有有效入住记录",409);if(!p)return fail("外设不存在",404);
-   let stay;try{stay=JSON.parse(r.stay_json);}catch{return fail("入住资料异常",409);}const arr=Array.isArray(stay.peripherals)?stay.peripherals:[],ix=arr.findIndex(x=>String(x.periId)===id);let damageId="";
+   const roomId=txt(b.roomId,80),r=await db.prepare("SELECT id,status,stay_json FROM rooms WHERE room_no=?1").bind(roomId).first();
+   if(!r||r.status!=="occupied"||!r.stay_json)return fail("房间当前没有有效入住记录",409);
+   if(!p)return fail("外设不存在",404);
+   let stay;try{stay=JSON.parse(r.stay_json);}catch{return fail("入住资料异常",409);}
+   const arr=Array.isArray(stay.peripherals)?stay.peripherals:[],ix=arr.findIndex(x=>String(x.periId)===id);
    if(!Number.isInteger(qty)||qty<1||qty>50)return fail("数量无效");
-   if(action==="room_borrow"){
-    if(!p.active)return fail("外设已下架");const s=await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND active=1 AND available>=?1").bind(qty,id).run();if(s.meta.changes!==1)return fail("可借库存不足",409);
-    if(ix>=0)arr[ix].qty=num(arr[ix].qty)+qty;else arr.push({periId:id,name:p.name,qty,time:at});
-   }else{
-    if(ix<0||qty>num(arr[ix].qty))return fail("房间在借数量不足",409);
-    if(action==="room_return")await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(qty,id).run();
-    else{const fault=txt(b.fault,500);if(!fault)return fail("报损必须填写故障说明");damageId=`PI${crypto.randomUUID().replace(/-/g,"")}`;await db.prepare(`INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,source_label,guest_name,fault,status,created_time,operator) VALUES(?1,'damage',?2,?3,?4,?5,?6,?7,'pending',?8,?9)`).bind(damageId,id,p.name,qty,`酒店 ${roomId}房`,txt(stay.guestName),fault,at,u.displayName).run();}
-    arr[ix].qty-=qty;if(arr[ix].qty<=0)arr.splice(ix,1);
+   if(action==="room_borrow"&&!p.active)return fail("外设已下架");
+   if(action!=="room_borrow"&&(ix<0||qty>num(arr[ix].qty)))return fail("房间在借数量不足",409);
+   const fault=action==="room_damage"?txt(b.fault,500):"";
+   if(action==="room_damage"&&!fault)return fail("报损必须填写故障说明");
+   if(action==="room_borrow"){if(ix>=0)arr[ix].qty=num(arr[ix].qty)+qty;else arr.push({periId:id,name:p.name,qty,time:at});}
+   else{arr[ix].qty-=qty;if(arr[ix].qty<=0)arr.splice(ix,1);}
+   stay.peripherals=arr;
+   const marker=`peripheral:${key}`,damageId=action==="room_damage"?`PI${crypto.randomUUID().replace(/-/g,"")}`:"";
+   const act=action==="room_borrow"?"借出":action==="room_return"?"归还":`损坏报损：${fault}`;
+   const expectedAvailable=num(p.available)+(action==="room_borrow"?-qty:action==="room_return"?qty:0);
+   const expectedDamaged=num(p.damaged)+(action==="room_damage"?qty:0);
+   const statements=[
+    db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4")
+      .bind(JSON.stringify(stay),marker,roomId,r.stay_json)
+   ];
+   if(action==="room_borrow")statements.push(db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND active=1 AND available>=?1").bind(qty,id));
+   if(action==="room_return")statements.push(db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(qty,id));
+   if(action==="room_damage"){
+    statements.push(db.prepare("UPDATE peripherals SET damaged=damaged+?1 WHERE id=?2").bind(qty,id));
+    statements.push(db.prepare(`INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,source_label,guest_name,fault,status,created_time,operator)
+      SELECT ?1,'damage',?2,?3,?4,?5,?6,?7,'pending',?8,?9
+      WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?10 AND status='occupied' AND updated_at=?11)`)
+      .bind(damageId,id,p.name,qty,`酒店 ${roomId}房`,txt(stay.guestName),fault,at,u.displayName,roomId,marker));
    }
-   stay.peripherals=arr;const marker=`peripheral:${key}`,up=await db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4").bind(JSON.stringify(stay),marker,roomId,r.stay_json).run();
-   if(up.meta.changes!==1){if(action==="room_borrow")await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(qty,id).run();if(action==="room_return")await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND available>=?1").bind(qty,id).run();if(damageId)await db.prepare("DELETE FROM peripheral_incidents WHERE id=?1").bind(damageId).run();return fail("房间状态已变化，请刷新后重试",409);}
-   const act=action==="room_borrow"?"借出":action==="room_return"?"归还":`损坏报损：${txt(b.fault,500)}`;
-   try{const ops=[];if(action==="room_damage")ops.push(db.prepare("UPDATE peripherals SET damaged=damaged+?1 WHERE id=?2").bind(qty,id));ops.push(log(p.name,act,qty,p.total,"酒店",`${roomId}房`,txt(stay.guestName)),audit(action,p.name,qty,{roomId,guestName:stay.guestName}));await db.batch(ops);}catch(err){await db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND updated_at=?4").bind(r.stay_json,at,roomId,marker).run().catch(()=>{});if(action==="room_borrow")await db.prepare("UPDATE peripherals SET available=available+?1 WHERE id=?2").bind(qty,id).run().catch(()=>{});if(action==="room_return")await db.prepare("UPDATE peripherals SET available=available-?1 WHERE id=?2 AND available>=?1").bind(qty,id).run().catch(()=>{});if(action==="room_damage")await db.prepare("UPDATE peripherals SET damaged=MAX(0,damaged-?1) WHERE id=?2").bind(qty,id).run().catch(()=>{});if(damageId)await db.prepare("DELETE FROM peripheral_incidents WHERE id=?1").bind(damageId).run().catch(()=>{});throw err;}return jsonResp({ok:true,action,room:{id:roomId,stay}});
+   statements.push(log(p.name,act,qty,p.total,"酒店",`${roomId}房`,txt(stay.guestName)));
+   statements.push(db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json)
+    SELECT ?1,CASE WHEN EXISTS(SELECT 1 FROM rooms WHERE room_no=?2 AND status='occupied' AND updated_at=?3)
+      AND EXISTS(SELECT 1 FROM peripherals WHERE id=?4 AND available=?5 AND damaged=?6)
+      THEN ?7 ELSE NULL END,?8,?9,?10,?11,?12,?13,?14,?15,?16`)
+    .bind(eventId,roomId,marker,id,expectedAvailable,expectedDamaged,action,p.name,qty,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify({roomId,guestName:stay.guestName,damageId})));
+   try{
+    await db.batch(statements);
+    const saved=await db.prepare("SELECT event_id FROM inventory_audit_events WHERE event_id=?1").bind(eventId).first();
+    if(!saved)return fail("房间或库存状态已变化，外设操作未完成，请刷新后重试",409);
+    return jsonResp({ok:true,action,room:{id:roomId,stay}});
+   }catch(err){
+    console.error("房间外设原子事务失败",err);
+    return fail("外设操作未完成，房间、库存和报损记录均已回滚，请刷新后重试",409);
+   }
   }
   if(action==="cafe_borrow"){
    if(b.bulk===true&&!manager)return fail("网吧外设批量租借仅主管及超级管理员可办理",403);
