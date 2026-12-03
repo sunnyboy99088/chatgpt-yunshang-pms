@@ -13,8 +13,8 @@ const sumMap = obj => money(Object.values(obj).reduce((s, n) => s + Number(n || 
 async function getShiftSummary(db, shift) {
   const [ledgerRows, cashRows, channelRows, depositBalanceRow] = await Promise.all([
     db.prepare("SELECT id,pay_mode,channel,fee,deposit FROM ledger_records WHERE biz_date=?1 AND shift=?2 AND locked=0 ORDER BY biz_time,id").bind(shift.business_date, shift.shift_name).all(),
-    // 交班核对只统计本班实际收到的房费；押金收取/退还是代管款，不属于营业收款。
-    db.prepare("SELECT channel,fee FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline' AND fee<>0").bind(shift.business_date, shift.shift_name).all(),
+    // 交班核对只统计本次尚未锁定、且实际收款归属当前营业班次的房费；押金收取/退还是代管款，不属于营业收款。
+    db.prepare("SELECT channel,fee FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline' AND fee<>0 AND locked=0").bind(shift.business_date, shift.shift_name).all(),
     db.prepare("SELECT name FROM payment_channels WHERE channel_type='offline' ORDER BY sort_order,name").all(),
     // 押金留存余额按所有在住客人的当前押金计算，跨班自然承接，不重复记为收入。
     db.prepare("SELECT COALESCE(SUM(CASE WHEN json_valid(stay_json) THEN CAST(json_extract(stay_json,'$.deposit') AS REAL) ELSE 0 END),0) AS total FROM rooms WHERE status IN ('occupied','reserved') AND stay_json IS NOT NULL").first()
@@ -90,17 +90,14 @@ export async function onRequestPost(context) {
   }
 
   const cashier = user.displayName;
-  const nextShift = shift.shift_name === '白班' ? '夜班' : '白班';
+  // 交接班只交接收银责任，不改变固定营业班次。
+  // 白班/夜班及营业日期始终由 _shift.js 按北京时间 09:00、21:00 自动决定。
+  const nextShift = shift.shift_name;
+  const nextBusinessDate = shift.business_date;
   let nextCashier = cashier;
   if (cashier === '张悦') nextCashier = '林娜'; else if (cashier === '林娜') nextCashier = '张悦';
   const now = hotelNow();
   const at = `${now.date} ${now.time}`;
-  let nextBusinessDate = shift.business_date;
-  if (shift.shift_name === '夜班') {
-    const d = new Date(`${now.date}T12:00:00Z`);
-    if (now.hour >= 9) d.setUTCDate(d.getUTCDate() + 1);
-    nextBusinessDate = d.toISOString().slice(0, 10);
-  }
   const ids = summary.ledgers.map(x => String(x.id));
   const idsJson = JSON.stringify(ids);
   const syncVersion = String(Date.now());
@@ -128,13 +125,13 @@ export async function onRequestPost(context) {
       SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17
       WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?18)`)
       .bind(handoverId, shift.business_date, shift.shift_name, user.id, cashier, JSON.stringify(summary.pmsByChannel), JSON.stringify(actualByChannel), summary.offlineNet, actualTotal, overage, shortage, channelMismatch ? 1 : 0, idsJson, ids.length, summary.depositNet, summary.depositHeldBalance, at, key),
-    db.prepare(`UPDATE pms_active_shift SET shift_name=?1,business_date=?2,opened_by=?3,opened_by_name=?4,opened_at=?5
-      WHERE id=1 AND shift_name=?6 AND business_date=?7 AND EXISTS(SELECT 1 FROM shift_handover_records WHERE handover_id=?8)`)
-      .bind(nextShift, nextBusinessDate, user.id, nextCashier, at, shift.shift_name, shift.business_date, handoverId),
-    db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at) SELECT 'currentCashier',?1,?2
+    // 只更新当前收银员；严禁在交班接口里改写 pms_active_shift。
+    db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at)
+      SELECT 'currentCashier',?1,?2
       WHERE EXISTS(SELECT 1 FROM pms_active_shift WHERE id=1 AND shift_name=?3 AND business_date=?4)
+      AND EXISTS(SELECT 1 FROM shift_handover_records WHERE handover_id=?5)
       ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`)
-      .bind(JSON.stringify(nextCashier), at, nextShift, nextBusinessDate),
+      .bind(JSON.stringify(nextCashier), at, shift.shift_name, shift.business_date, handoverId),
     db.prepare(`INSERT INTO finance_audit_events(event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
       SELECT ?1,?2,'handover_completed',?3,0,?4,?5,?6,?7,?8,?9,?10
       WHERE EXISTS(SELECT 1 FROM shift_handover_records WHERE handover_id=?11)`)
@@ -149,7 +146,7 @@ export async function onRequestPost(context) {
     const savedHandover = await db.prepare("SELECT handover_id FROM shift_handover_records WHERE handover_id=?1").bind(handoverId).first();
     if (!committed || !savedHandover) return fail("交班期间数据发生变化，未完成交班，请刷新后重试", 409);
     const active = await db.prepare("SELECT shift_name,business_date FROM pms_active_shift WHERE id=1").first();
-    if (!active || active.shift_name !== nextShift || active.business_date !== nextBusinessDate) return fail("交班记录已写入，但班次切换状态未通过核验，请立即刷新并联系管理员核对", 409);
+    if (!active || active.shift_name !== shift.shift_name || active.business_date !== shift.business_date) return fail("交班记录已写入，但自动营业班次状态发生变化，请立即刷新并核对", 409);
     let saved = {}; try { saved = JSON.parse(committed.result_json || '{}'); } catch {}
     return jsonResp({ ok: true, ...saved });
   } catch (err) {
