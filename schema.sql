@@ -126,6 +126,7 @@ CREATE TABLE online_orders (
   reserved_room TEXT NOT NULL DEFAULT '',
   booked_rooms INTEGER NOT NULL DEFAULT 1,
   booked_rooms_2 INTEGER NOT NULL DEFAULT 0,
+  redeemed_rooms INTEGER NOT NULL DEFAULT 0 CHECK(redeemed_rooms >= 0),
   platform_stay_range TEXT NOT NULL DEFAULT '',
   actual_stay_range TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
