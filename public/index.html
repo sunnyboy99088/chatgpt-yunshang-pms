@@ -3563,7 +3563,12 @@ function recalcCheckInFee() {
 function onOnlinePlatformChange() {
   const plat = document.getElementById('ciOnlinePlatform').value;
   const currentRoomId = document.getElementById('ciRoomId')?.value || '';
-  const orders = state.onlineOrders.filter(o => o.platform === plat && Number(o.status || 0) === 0 && !o.used && (!o.reservedRoom || o.reservedRoom === currentRoomId));
+  const orders = state.onlineOrders.filter(o => {
+    const booked = Math.max(1, Number(o.bookedRooms || 1));
+    const redeemed = Math.max(0, Number(o.redeemedRooms ?? o.bookedRooms2 ?? (o.used ? booked : 0)));
+    return o.platform === plat && Number(o.status || 0) === 0 && redeemed < booked &&
+      (!o.reservedRoom || o.reservedRoom === currentRoomId);
+  });
   const sel = document.getElementById('ciOnlineOrderSelect');
   if (!orders.length) {
     sel.innerHTML = '<option value="">该平台暂无未入住订单</option>';
@@ -3572,9 +3577,16 @@ function onOnlinePlatformChange() {
     document.getElementById('ciSubmitBtn').disabled = true;
     return;
   }
-  sel.innerHTML = orders.map(o =>
-    `<option value="${o.orderNo}">${o.orderNo} · ${o.guestName} (${o.days}晚/底价¥${o.bottomPrice}) ${o.used ? '[系统已入住]' : '[未入住]'}</option>`
-  ).join('');
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  sel.innerHTML = orders.map(o => {
+    const booked = Math.max(1, Number(o.bookedRooms || 1));
+    const redeemed = Math.max(0, Number(o.redeemedRooms ?? o.bookedRooms2 ?? 0));
+    const remaining = Math.max(0, booked - redeemed);
+    const name = String(o.guestName || '未提供姓名').trim();
+    const roomType = String(o.roomTypeHint || '未注明房型').trim();
+    const dateRange = String(o.platformStayRange || '').trim();
+    return `<option value="${esc(o.orderNo)}">${esc(name)} · ${esc(roomType)} · ${remaining}/${booked}间待入住 · ${esc(dateRange)} · ${Number(o.days || 1)}晚</option>`;
+  }).join('');
   if (state.modalCtx.ciPresetOrderNo && orders.some(o => o.orderNo === state.modalCtx.ciPresetOrderNo)) {
     sel.value = state.modalCtx.ciPresetOrderNo;
   }
@@ -3592,17 +3604,13 @@ function onSelectPlatformOrder() {
   document.getElementById('ciRoomFee').value = ord.bottomPrice;
   // [修改] 线上订单核销入住时同样按凌晨6点前/后行规计算预计退房时间
   document.getElementById('ciExpectedCheckout').value = calcCheckInDayCheckoutTime(ord.days);
-  if (!document.getElementById('ciGuestName').value) {
-    document.getElementById('ciGuestName').value = ord.guestName;
-    document.getElementById('ciGuestIdCard').value = ord.idCard;
-    document.getElementById('ciGuestPhone').value = ord.phone;
-    if (typeof onIdCardInput === 'function') onIdCardInput('ciGuestIdCard', 'ciIdVerifyHint', true);
-  }
-
-  const alreadyInRoom = state.rooms.find(r => r.status === 'occupied' && r.stay?.orderNo === ord.orderNo);
-  if (ord.used || Number(ord.status || 0) !== 0 || (ord.reservedRoom && ord.reservedRoom !== document.getElementById('ciRoomId')?.value) || alreadyInRoom) {
+  // 选择平台订单只带入订单和房费，不自动覆盖收银员录入的入住人资料。
+  const booked = Math.max(1, Number(ord.bookedRooms || 1));
+  const redeemed = Math.max(0, Number(ord.redeemedRooms ?? ord.bookedRooms2 ?? (ord.used ? booked : 0)));
+  const alreadyInRoom = state.rooms.find(r => r.status === 'occupied' && r.stay?.orderNo === ord.orderNo && r.id === document.getElementById('ciRoomId')?.value);
+  if (redeemed >= booked || Number(ord.status || 0) !== 0 || (ord.reservedRoom && ord.reservedRoom !== document.getElementById('ciRoomId')?.value) || alreadyInRoom) {
     warnBox.style.display = 'block';
-    warnBox.textContent = `防重复入住拦截：订单【${ord.orderNo}】已在【${ord.usedRoom || alreadyInRoom.id}房】办理过入住（即使平台未点确认也禁止重复核销）。`;
+    warnBox.textContent = `该订单已全部核销，或订单状态/预订房间不符合入住条件。已核销 ${redeemed}/${booked} 间。`;
     btn.disabled = true;
   } else {
     warnBox.style.display = 'none';
