@@ -165,8 +165,8 @@ export async function onRequestPost(context) {
 
   statements.push(
     db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
-      SELECT ?1,?2,'checkin',?3,?4,?5,?6,?7,?8,?9 WHERE ${commitGate}`)
-      .bind(operationId,key,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),...commitGateValues),
+      VALUES(?1,?2,CASE WHEN ${commitGate} THEN 'checkin' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9)`)
+      .bind(key,operationId,...commitGateValues,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result)),
     db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
       SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkin',?10,?11,?12,?13,?14,?15,0
       WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?16)`)
