@@ -69,8 +69,8 @@ export async function onRequestPost(context){
    db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
      SELECT ?1,?2,'extend',?3,?4,?5,?6,?7,?8,?9 WHERE ${roomGateSql}${orderGate}`)
      .bind(operationId,key,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),...gateValues,...gateParams),
-   db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
-     SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'extend',?10,?11,?12,0,?13,?14,0 WHERE ${roomGateSql}${orderGate}`)
+   db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone)
+     SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'extend',?10,?11,?12,0,?13,?14,0,json_extract((SELECT stay_json FROM rooms WHERE room_no=?5),'$.phone') WHERE ${roomGateSql}${orderGate}`)
      .bind(ledgerId,shift.business_date,now.time,shift.shift_name,roomId,ledger.guestName,ledger.idCard,mode,channel,ledger.desc,stdFee,fee,user.displayName,ledger.auditStatus,...gateValues,...gateParams),
    db.prepare(`INSERT INTO finance_audit_events(event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
      SELECT ?1,?2,'extension_posted',?3,0,?4,?5,?6,?7,?8,?9,?10 WHERE ${roomGateSql}${orderGate}`)
