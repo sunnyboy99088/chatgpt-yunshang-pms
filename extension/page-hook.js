@@ -74,17 +74,20 @@
       }
       let body = typeof init?.body === "string" ? init.body : "";
       if (!body && request && method !== "GET" && method !== "HEAD") body = await request.clone().text();
-      lastRequest[platform] = { url, method, headers, body, at: Date.now() };
+      return { url, method, headers, body, at: Date.now() };
     } catch {}
   };
 
   const originalFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const platform = platformForUrl(input instanceof Request ? input.url : input);
-    if (platform) captureRequest(platform, input, init);
+    const captured = platform ? await captureRequest(platform, input, init) : null;
     const response = await originalFetch(input, init);
     if (platform) {
-      response.clone().json().then(data => emit(platform, data)).catch(() => {});
+      response.clone().json().then(data => {
+        if (extract(platform, data)) lastRequest[platform] = captured;
+        emit(platform, data);
+      }).catch(() => {});
     }
     return response;
   };
@@ -104,9 +107,13 @@
     if (this.__yspmsReq?.platform) {
       const req = this.__yspmsReq;
       req.body = typeof body === "string" ? body : "";
-      lastRequest[req.platform] = { ...req, at: Date.now() };
+      req.at = Date.now();
       this.addEventListener("load", () => {
-        try { emit(req.platform, JSON.parse(this.responseText)); } catch {}
+        try {
+          const data = JSON.parse(this.responseText);
+          if (extract(req.platform, data)) lastRequest[req.platform] = req;
+          emit(req.platform, data);
+        } catch {}
       }, { once: true });
     }
     return xhrSend.call(this, body);
