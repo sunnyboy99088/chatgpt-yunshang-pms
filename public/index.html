@@ -1260,7 +1260,7 @@
         <div class="form-group">
           <label class="form-label">身份证号码 *</label>
           <input type="text" id="ciGuestIdCard" maxlength="18" placeholder="请输入18位身份证号" oninput="onIdCardInput('ciGuestIdCard', 'ciIdVerifyHint', true)">
-          <div id="ciIdVerifyHint" class="alert-box alert-info" style="margin-top:6px;margin-bottom:0;font-size:12px;">请输入18位身份证号进行实时核验</div>
+          <div id="ciIdVerifyHint" class="alert-box alert-info" style="margin-top:6px;margin-bottom:0;font-size:12px;">请输入完整18位身份证号后自动核验</div>
         </div>
         <div class="form-group">
           <label class="form-label">电话号码 *</label>
@@ -1550,7 +1550,7 @@
         <div class="form-group">
           <label class="form-label">身份证号（可到店补录）</label>
           <input type="text" id="resGuestIdCard" maxlength="18" placeholder="选填（若填写须为有效18位身份证号）" oninput="onIdCardInput('resGuestIdCard', 'resIdVerifyHint', false)">
-          <div id="resIdVerifyHint" class="alert-box alert-info" style="margin-top:6px;margin-bottom:0;font-size:12px;">选填：填写后将自动核验区划、出生日期与校验码</div>
+          <div id="resIdVerifyHint" class="alert-box alert-info" style="margin-top:6px;margin-bottom:0;font-size:12px;">选填：输入完整18位身份证号后自动核验属地、出生日期与校验码</div>
         </div>
         <div class="form-group">
           <label class="form-label">最晚保留时间</label>
@@ -5343,7 +5343,7 @@ function verifyChineseIdCard18(idCard) {
   const provName = provMap[provCode];
   const areaDetail = window.__PMS_IDCARD_AREA_MAP?.[areaCode] || '';
   const areaParts = areaDetail ? areaDetail.split('|') : [];
-  const areaText = areaParts.length === 3 ? `${areaParts[1]} · ${areaParts[2]}` : `${provName}（区县信息未收录）`;
+  const areaText = areaParts.length === 3 ? (areaParts[0] === areaParts[1] ? `${areaParts[0]} · ${areaParts[2]}` : areaParts.join(' · ')) : `${provName}（区县信息未收录）`;
   if (!provName) {
     return { valid: false, reason: `省级行政区划码（${provCode}）无效或不存在` };
   }
