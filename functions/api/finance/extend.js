@@ -46,10 +46,14 @@ export async function onRequestPost(context){
  const result={roomId,ledgerId,days,fee,newCheckout,stay:updatedStay,ledger,orderNo:order?.order_no||""};
  const roomMarker=`extend:${key}`;
  const orderRoom=`${roomId}(续住)`;
- const roomGate="EXISTS(SELECT 1 FROM rooms WHERE room_no=? AND status='occupied' AND stay_json=? AND updated_at=?)";
+ const roomClaimSql=order
+   ? "UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4 AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?5 AND used=0 AND status=0 AND reserved_room='')"
+   : "UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4";
+ const roomClaim=db.prepare(roomClaimSql);
  const statements=[
-   db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4")
-     .bind(JSON.stringify(updatedStay),roomMarker,roomId,room.stay_json)
+   order
+     ? roomClaim.bind(JSON.stringify(updatedStay),roomMarker,roomId,room.stay_json,order.order_no)
+     : roomClaim.bind(JSON.stringify(updatedStay),roomMarker,roomId,room.stay_json)
  ];
  if(order){
    statements.push(db.prepare(`UPDATE online_orders SET used=1,used_room=?1 WHERE order_no=?2 AND used=0 AND status=0 AND reserved_room='' AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?3 AND status='occupied' AND stay_json=?4 AND updated_at=?5)`)
