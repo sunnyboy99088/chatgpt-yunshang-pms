@@ -132,9 +132,9 @@ export async function onRequestPost(context) {
   const roomGate="EXISTS(SELECT 1 FROM rooms WHERE room_no=? AND status='occupied' AND stay_json=? AND updated_at=?)";
   const roomGateValues=[roomId,JSON.stringify(stay),roomMarker];
   const orderGate=order
-    ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=? AND redeemed_rooms=${orderRedeemedBefore+1} AND instr('/'||replace(used_room,' ','')||'/', '/'||?||'/')>0)"
+    ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=? AND redeemed_rooms=? AND instr('/'||replace(used_room,' ','')||'/', '/'||?||'/')>0)"
     : "";
-  const orderGateValues=order?[order.order_no,orderRoom]:[];
+  const orderGateValues=order?[order.order_no,orderRedeemedBefore+1,orderRoom]:[];
   const statements=[
     db.prepare(`UPDATE rooms SET status='occupied',stay_json=?1,today_day_price=default_day_price,
       today_hour_price=default_hour_price,max_check_in_days=1,updated_at=?2
@@ -168,10 +168,10 @@ export async function onRequestPost(context) {
   }
 
   const stockEventIds=rentedPeripherals.map(item=>`inventory:checkin:${key}:${item.periId}`);
-  const stockParamStart=order?15:13;
+  const stockParamStart=order?16:13;
   const stockIdPlaceholders=stockEventIds.map((_,i)=>`?${stockParamStart+i}`).join(",")||"SELECT NULL WHERE 0";
   const commitGate=`EXISTS(SELECT 1 FROM rooms WHERE room_no=?10 AND status='occupied' AND stay_json=?11 AND updated_at=?12)`
-    + (order ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?13 AND redeemed_rooms=${orderRedeemedBefore+1} AND instr('/'||replace(used_room,' ','')||'/', '/'||?14||'/')>0)" : "")
+    + (order ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?13 AND redeemed_rooms=?14 AND instr('/'||replace(used_room,' ','')||'/', '/'||?14||'/')>0)" : "")
     + ` AND (SELECT COUNT(*) FROM inventory_audit_events WHERE event_id IN (${stockIdPlaceholders}))=?${stockParamStart+stockEventIds.length}`;
   const commitGateValues=[...roomGateValues,...orderGateValues,...stockEventIds,rentedPeripherals.length];
 
