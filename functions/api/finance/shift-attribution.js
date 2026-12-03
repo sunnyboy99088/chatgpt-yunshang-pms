@@ -3,6 +3,7 @@ import { getActiveShift } from "../../_shift.js";
 const fail=(error,status=400)=>jsonResp({ok:false,error},status);
 const money=n=>Math.round((Number(n)+Number.EPSILON)*100)/100;
 function parseJson(s){try{return JSON.parse(s||'{}')}catch{return {}}}
+function parseJsonRequired(s,label){try{return JSON.parse(s)}catch{throw new Error(`交班快照数据损坏：${label}`)}}
 
 async function listTargets(db,user){
   await getActiveShift(db,user);
@@ -21,8 +22,9 @@ async function buildClosedShiftRecalcStatements(db,bizDate,shiftName){
   const handovers=await db.prepare("SELECT handover_id,actual_by_channel_json,locked_ledger_ids_json FROM shift_handover_records WHERE biz_date=?1 AND shift_name=?2 ORDER BY created_at,handover_id").bind(bizDate,shiftName).all();
   const statements=[];
   for(const handover of (handovers.results||[])){
-    const ids=parseJson(handover.locked_ledger_ids_json);
-    if(!Array.isArray(ids)||ids.length===0) continue;
+    const ids=parseJsonRequired(handover.locked_ledger_ids_json,"locked_ledger_ids_json");
+    if(!Array.isArray(ids)) throw new Error("交班快照数据损坏：locked_ledger_ids_json必须为数组");
+    if(ids.length===0) continue;
     const idsJson=JSON.stringify(ids);
     const [rows,depositRow]=await Promise.all([
       db.prepare("SELECT channel,SUM(fee) AS total FROM ledger_records WHERE id IN (SELECT value FROM json_each(?1)) AND receipt_biz_date=?2 AND receipt_shift=?3 AND pay_mode='offline' AND fee<>0 GROUP BY channel").bind(idsJson,bizDate,shiftName).all(),
@@ -30,7 +32,8 @@ async function buildClosedShiftRecalcStatements(db,bizDate,shiftName){
     ]);
     const pms={};(rows.results||[]).forEach(r=>pms[String(r.channel||'未指定')]=money(r.total||0));
     const depositNet=money(Number(depositRow?.total||0));
-    const actual=parseJson(handover.actual_by_channel_json);
+    const actual=parseJsonRequired(handover.actual_by_channel_json,"actual_by_channel_json");
+    if(!actual||typeof actual!=="object"||Array.isArray(actual)) throw new Error("交班快照数据损坏：actual_by_channel_json必须为对象");
     const names=new Set([...Object.keys(pms),...Object.keys(actual)]);
     let pmsTotal=0,actualTotal=0;
     for(const n of names){pmsTotal+=Number(pms[n]||0);actualTotal+=Number(actual[n]||0);}
