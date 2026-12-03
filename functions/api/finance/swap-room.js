@@ -97,25 +97,22 @@ export async function onRequestPost(context) {
   }
   result.ledger=diffAmount!==0?{id:ledgerId,date:shift.business_date,time:now.time,shift:shift.shift_name,roomId:newRoomId,guestName:String(stay.guestName||""),idCard:String(stay.idCard||""),payMode:"offline",channel,bizType:diffAmount>0?"swap_up":"swap_down",desc:description,stdFee:Math.abs(diffAmount),fee:diffAmount,deposit:0,cashier:user.displayName,auditStatus,locked:false}:null;
   statements.push(db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
-    SELECT ?1,?2,'swap_room',?3,?4,?5,?6,?7,?8,?9
-    WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?10 AND status='cleaning' AND updated_at=?11)
-    AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?12 AND status='occupied' AND updated_at=?11)`)
-    .bind(operationId,key,ledgerId,newRoomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),oldRoomId,oldMarker,newRoomId));
+    SELECT ?1,?2,CASE WHEN
+      EXISTS(SELECT 1 FROM rooms WHERE room_no=?10 AND status='cleaning' AND updated_at=?11)
+      AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?12 AND status='occupied' AND updated_at=?11)
+      AND (?13='' OR EXISTS(SELECT 1 FROM ledger_records WHERE id=?13))
+      THEN 'swap_room' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9`)
+    .bind(operationId,key,ledgerId,newRoomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),oldRoomId,oldMarker,newRoomId,ledgerId));
   try {
     await db.batch(statements);
     const committed=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
-    if (!committed) {
-      // D1 batch 不会因条件 UPDATE 影响 0 行自动回滚；仅撤销本请求已经打上标记的房态。
-      await db.batch([
-        db.prepare("UPDATE rooms SET status='occupied',stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='cleaning' AND updated_at=?4").bind(oldRoom.stay_json,createdAt,oldRoomId,oldMarker),
-        db.prepare("UPDATE rooms SET status='free',stay_json=NULL,updated_at=?1 WHERE room_no=?2 AND status='occupied' AND updated_at=?3 AND stay_json=?4").bind(createdAt,newRoomId,oldMarker,newStayJson)
-      ]).catch(e=>console.error("换房条件失败回滚异常",e));
-      return fail("房间状态已被其他操作改变，换房未完成，请刷新后重试",409);
-    }
+    if (!committed || committed.operation_type !== "swap_room") return fail("房间状态已被其他操作改变，换房未完成，所有变更均已回滚，请刷新后重试",409);
     let saved={}; try{saved=JSON.parse(committed.result_json||"{}");}catch{}
     return jsonResp({ok:true,...saved});
   } catch(err) {
-    console.error("服务端换房失败",err);
-    return fail("换房记账未完成，请刷新房态确认后重试",409);
+    const replay=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(()=>null);
+    if (replay?.operation_type === "swap_room") { let x={}; try{x=JSON.parse(replay.result_json||"{}");}catch{} return jsonResp({ok:true,replay:true,...x}); }
+    console.error("服务端换房事务失败",err);
+    return fail("换房未完成，原房、目标房及财务数据均已回滚，请刷新后重试",409);
   }
 }
