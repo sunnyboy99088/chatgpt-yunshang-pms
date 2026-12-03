@@ -202,11 +202,11 @@ export async function onRequestPost({ request, env }) {
       return jsonResponse({ ok: false, error: "密钥校验失败 (401)" }, 401, corsHeaders);
     }
 
-    const rawList = Array.isArray(body?.results)
+    const rawList = (Array.isArray(body?.results)
       ? body.results
       : Array.isArray(body?.orders)
       ? body.orders
-      : [];
+      : []).slice(0, 10);
 
     const nowStr = formatBeijingTime(new Date());
     const rows = rawList
