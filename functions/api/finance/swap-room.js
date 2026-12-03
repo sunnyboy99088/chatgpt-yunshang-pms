@@ -84,6 +84,11 @@ export async function onRequestPost(context) {
     db.prepare("UPDATE rooms SET status='cleaning',stay_json=NULL,updated_at=?1 WHERE room_no=?2 AND status='occupied' AND stay_json=?3").bind(oldMarker,oldRoomId,oldRoom.stay_json),
     db.prepare("UPDATE rooms SET status='occupied',stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='free' AND stay_json IS NULL").bind(newStayJson,oldMarker,newRoomId)
   ];
+  const onlineOrderNo = online ? String(stay.orderNo || "") : "";
+  if (onlineOrderNo) {
+    statements.push(db.prepare("UPDATE online_orders SET used_room=substr(replace('/'||used_room||'/', '/'||?2||'/', '/'||?1||'('||?2||')/'),2,length(replace('/'||used_room||'/', '/'||?2||'/', '/'||?1||'('||?2||')/'))-2),updated_at=?4 WHERE order_no=?3 AND status=0 AND instr('/'||used_room||'/', '/'||?2||'/')>0 AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?1 AND status='occupied' AND updated_at=?5)")
+      .bind(newRoomId,oldRoomId,onlineOrderNo,createdAt,oldMarker));
+  }
   if (diffAmount!==0) {
     statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone)
       SELECT ?1,?2,?3,?4,?5,?6,?7,'offline',?8,?9,?10,?11,?12,0,?13,?14,0,json_extract((SELECT stay_json FROM rooms WHERE room_no=?5),'$.phone')
