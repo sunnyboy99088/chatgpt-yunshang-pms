@@ -1,0 +1,135 @@
+(() => {
+  if (window.__YSPMS_OTA_HOOK__) return;
+  window.__YSPMS_OTA_HOOK__ = true;
+  const lastRequest = { meituan: null, ctrip: null };
+
+  const platformForUrl = (url) => {
+    try {
+      const u = new URL(url, location.href);
+      if (u.hostname === "ebooking.ctrip.com" && u.pathname.includes("/queryOrderList")) return "ctrip";
+      if (/meituan\.com$/.test(u.hostname)) return "meituan";
+    } catch {}
+    return "";
+  };
+  const sanitize = (platform, list) => {
+    if (!Array.isArray(list)) return [];
+    if (platform === "ctrip") {
+      return list.slice(0, 20).map(o => ({
+        orderId: o.orderId,
+        clientName: o.clientName,
+        roomName: o.roomName,
+        quantity: o.quantity,
+        arrival: o.arrival,
+        departure: o.departure,
+        liveDays: o.liveDays,
+        totalCostPrice: o.totalCostPrice,
+        orderStatusType: o.orderStatusType,
+        orderStatusDesc: o.orderStatusDesc,
+        orderType: o.orderType,
+        orderTypeDesc: o.orderTypeDesc
+      }));
+    }
+    return list.slice(0, 10).map(o => ({
+      orderId: o.orderId ?? o.orderNo,
+      contacts: Array.isArray(o.contacts) ? o.contacts.map(c => ({ name: c?.name })) : [],
+      roomName: o.roomName,
+      roomCount: o.roomCount,
+      checkInDateString: o.checkInDateString,
+      checkOutDateString: o.checkOutDateString,
+      realFloorPrice: o.realFloorPrice,
+      status: o.status,
+      checkInStatus: o.checkInStatus,
+      appointmentStatus: o.appointmentStatus,
+      orderDisplayLabel: o.orderDisplayLabel,
+      bookingTimeString: o.bookingTimeString,
+      partRefundInfo: o.partRefundInfo ? { totalRoomNightCount: o.partRefundInfo.totalRoomNightCount } : undefined
+    }));
+  };
+  const extract = (platform, data) => {
+    if (platform === "ctrip") {
+      const list = Array.isArray(data?.orderList) ? data.orderList : Array.isArray(data?.data?.orderList) ? data.data.orderList : null;
+      if (list) return { platform, orders: sanitize(platform, list), total: Number(data?.total ?? data?.data?.total ?? 0) };
+    } else {
+      const list = Array.isArray(data?.data?.results) ? data.data.results
+        : Array.isArray(data?.results) ? data.results
+        : Array.isArray(data?.data?.data?.results) ? data.data.data.results : null;
+      if (list) return { platform, orders: sanitize(platform, list), total: Number(data?.data?.total ?? data?.total ?? 0) };
+    }
+    return null;
+  };
+  const emit = (platform, data) => {
+    const payload = extract(platform, data);
+    if (!payload || !payload.orders.length) return;
+    window.postMessage({ source: "YSPMS_OTA_CAPTURE", payload }, "*");
+  };
+  const captureRequest = async (platform, input, init) => {
+    try {
+      const request = input instanceof Request ? input : null;
+      const url = request ? request.url : String(input);
+      const method = String(init?.method || request?.method || "GET").toUpperCase();
+      const headers = {};
+      const sourceHeaders = new Headers(init?.headers || request?.headers || {});
+      for (const [k,v] of sourceHeaders.entries()) {
+        if (!/cookie|authorization|token|session/i.test(k)) headers[k] = v;
+      }
+      let body = typeof init?.body === "string" ? init.body : "";
+      if (!body && request && method !== "GET" && method !== "HEAD") body = await request.clone().text();
+      lastRequest[platform] = { url, method, headers, body, at: Date.now() };
+    } catch {}
+  };
+
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const platform = platformForUrl(input instanceof Request ? input.url : input);
+    if (platform) captureRequest(platform, input, init);
+    const response = await originalFetch(input, init);
+    if (platform) {
+      response.clone().json().then(data => emit(platform, data)).catch(() => {});
+    }
+    return response;
+  };
+
+  const xhrOpen = XMLHttpRequest.prototype.open;
+  const xhrSend = XMLHttpRequest.prototype.send;
+  const xhrSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+  XMLHttpRequest.prototype.open = function(method, url, ...rest) {
+    this.__yspmsReq = { platform: platformForUrl(url), url: new URL(url, location.href).href, method: String(method || "GET").toUpperCase(), headers: {}, body: "" };
+    return xhrOpen.call(this, method, url, ...rest);
+  };
+  XMLHttpRequest.prototype.setRequestHeader = function(k,v) {
+    if (this.__yspmsReq && !/cookie|authorization|token|session/i.test(k)) this.__yspmsReq.headers[k] = v;
+    return xhrSetHeader.call(this,k,v);
+  };
+  XMLHttpRequest.prototype.send = function(body) {
+    if (this.__yspmsReq?.platform) {
+      const req = this.__yspmsReq;
+      req.body = typeof body === "string" ? body : "";
+      lastRequest[req.platform] = { ...req, at: Date.now() };
+      this.addEventListener("load", () => {
+        try { emit(req.platform, JSON.parse(this.responseText)); } catch {}
+      }, { once: true });
+    }
+    return xhrSend.call(this, body);
+  };
+
+  window.addEventListener("message", async event => {
+    if (event.source !== window || event.data?.source !== "YSPMS_OTA_CONTROL") return;
+    const platform = event.data.platform;
+    if (!["meituan","ctrip"].includes(platform)) return;
+    const req = lastRequest[platform];
+    if (!req || Date.now() - req.at > 24 * 60 * 60 * 1000) return;
+    try {
+      const response = await originalFetch(req.url, {
+        method: req.method,
+        headers: req.headers,
+        body: req.method === "GET" || req.method === "HEAD" ? undefined : req.body,
+        credentials: "include",
+        cache: "no-store"
+      });
+      const data = await response.clone().json();
+      emit(platform, data);
+    } catch (error) {
+      window.postMessage({ source: "YSPMS_OTA_REFRESH_ERROR", platform, message: String(error) }, "*");
+    }
+  });
+})();
