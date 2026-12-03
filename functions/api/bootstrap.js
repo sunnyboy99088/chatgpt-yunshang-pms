@@ -538,15 +538,7 @@ export async function onRequestPost(context) {
 
     // 财务流水在此只读引用，不通过 bootstrap 新增；新流水只能由对应服务端业务 API 追加。
 
-    // 只有 admin 可以更新审核类字段；金额、客人、日期等业务事实永远不通过快照更新。
-    if (user.role === "admin") {
-      (st.ledger || []).forEach(l => {
-        statements.push(db.prepare(`UPDATE ledger_records
-          SET audit_status = ?1
-          WHERE id = ?2`)
-          .bind(String(l.auditStatus || "pending"), String(l.id)));
-      });
-    }
+    // 财务审核状态只能由 /api/finance/audit-approve 专用接口更新，并同步写入审计事件。
 
     statements.push(db.prepare("UPDATE sync_lock SET lock_token = '', expires_at = 0 WHERE id = 1 AND lock_token = ?1").bind(syncLockToken));
     await db.batch(statements);
