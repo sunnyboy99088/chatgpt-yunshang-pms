@@ -132,13 +132,12 @@ export async function onRequestPost(context) {
   }
   statements.push(db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) SELECT 'syncVersion',?1,?2 WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?3 AND status='reserved' AND updated_at=?4)")
     .bind(JSON.stringify(syncVersion), createdAt, roomId, marker));
-  const ledgerGate = ledger ? "AND EXISTS(SELECT 1 FROM ledger_records WHERE id=?11)" : "";
-  const orderGate = order ? "AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?12 AND reserved_room=?4 AND used=0 AND status=0 AND updated_at=?13)" : "";
   statements.push(db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
-    SELECT ?1,?2,CASE WHEN EXISTS(SELECT 1 FROM rooms WHERE room_no=?4 AND status='reserved' AND updated_at=?10) ${ledgerGate} ${orderGate} THEN 'reservation' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9`)
-    .bind(...(order
-      ? [operationId, key, ledgerId || `NO_LEDGER_${key}`, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result), marker, ...(ledger ? [ledgerId] : []), order.order_no, createdAt]
-      : [operationId, key, ledgerId || `NO_LEDGER_${key}`, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result), marker, ...(ledger ? [ledgerId] : [])])));
+    SELECT ?1,?2,CASE WHEN EXISTS(SELECT 1 FROM rooms WHERE room_no=?4 AND status='reserved' AND updated_at=?10)
+      AND (?11='' OR EXISTS(SELECT 1 FROM ledger_records WHERE id=?11))
+      AND (?12='' OR EXISTS(SELECT 1 FROM online_orders WHERE order_no=?12 AND reserved_room=?4 AND used=0 AND status=0 AND updated_at=?13))
+      THEN 'reservation' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9`)
+    .bind(operationId, key, ledgerId || `NO_LEDGER_${key}`, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result), marker, ledgerId, order?.order_no || "", createdAt));
   try {
     await db.batch(statements);
     const committed = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
