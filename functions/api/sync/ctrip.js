@@ -1,207 +1,108 @@
-/**
- * ctrip.js · 携程酒店订单标准化与办理入住写入模块（完整版）
- * 逻辑说明：
- * 1. booked_rooms：记录携程平台取到的原始间数（默认 1），一直保持不变
- * 2. booked_rooms_2：已办理入住的间数，默认 0，每次确认办理入住后 +1，直到 booked_rooms_2 === booked_rooms
- * 3. status：0 = 已入住或已过离店日期，1 = 订单取消（后期新增状态可在 ORDER_STATUS_LABELS 中扩展）
- */
-(function (global) {
-  const DEFAULT_BOOKED_ROOMS = 1;
-  const DEFAULT_BOOKED_ROOMS_2 = 0;
+const ALLOWED_ORIGINS = new Set([
+  "https://ebooking.ctrip.com",
+  "https://chatgpt-yunshang-pms.pages.dev",
+]);
 
-  // 状态码配置表（后期测试出新状态码，直接在这里加一行即可）
-  const ORDER_STATUS_LABELS = {
-    0: '已入住/已过离店',
-    1: '订单取消'
+function cors(request) {
+  const origin = request.headers.get("Origin") || "";
+  return {
+    "Access-Control-Allow-Origin": ALLOWED_ORIGINS.has(origin) ? origin : "https://ebooking.ctrip.com",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Ctrip-Sync-Key",
+    "Access-Control-Max-Age": "86400",
+    "Vary": "Origin",
   };
-
-  function normalizeText(val) {
-    return val === undefined || val === null ? '' : String(val).trim();
+}
+function reply(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...headers } });
+}
+function nowBeijing() {
+  const p = new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23" }).formatToParts(new Date());
+  const v = Object.fromEntries(p.map(x => [x.type,x.value]));
+  return `${v.year}-${v.month}-${v.day} ${v.hour}:${v.minute}:${v.second}`;
+}
+function dateOnly(v) {
+  if (v == null || v === "") return "";
+  if (typeof v === "number" || /^\\d{10,13}$/.test(String(v))) {
+    const n = Number(v); const d = new Date(n < 1e12 ? n * 1000 : n);
+    if (!Number.isFinite(d.getTime())) return "";
+    return new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit" }).format(d);
   }
-
-  function normalizeIdCard(val) {
-    return normalizeText(val).toUpperCase();
+  const s = String(v).trim();
+  const m = s.match(/(\\d{4})[-/.年](\\d{1,2})[-/.月](\\d{1,2})/);
+  return m ? `${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}` : "";
+}
+function nights(arrival, departure, fallback) {
+  if (arrival && departure) {
+    const a = Date.parse(`${arrival}T00:00:00+08:00`), b = Date.parse(`${departure}T00:00:00+08:00`);
+    if (Number.isFinite(a) && Number.isFinite(b) && b > a) return Math.min(90, Math.max(1, Math.round((b-a)/86400000)));
   }
-
-  function normalizePositiveInt(val, fallback) {
-    const num = parseInt(val, 10);
-    return Number.isFinite(num) && num >= 0 ? num : fallback;
-  }
-
-  /**
-   * 解析订单状态（兼容后期新增状态码）
-   */
-  function parseOrderStatus(rawStatus) {
-    const code = Number(rawStatus);
-    if (Number.isInteger(code) && Object.prototype.hasOwnProperty.call(ORDER_STATUS_LABELS, code)) {
-      return { code, label: ORDER_STATUS_LABELS[code], isUnknown: false };
-    }
-    return {
-      code: Number.isNaN(code) ? rawStatus : code,
-      label: `未知状态(${rawStatus ?? '空'})`,
-      isUnknown: true
-    };
-  }
-
-  /**
-   * 解析 used_room 字符串，例如 "101/102(103)" -> 2 间
-   */
-  function parseUsedRooms(usedRoomStr) {
-    if (!usedRoomStr) return { rooms: [], checkedInCount: 0 };
-    const cleaned = String(usedRoomStr)
-      .replace(/\([^)]*\)/g, '')
-      .replace(/（[^）]*）/g, '')
-      .trim();
-    if (!cleaned) return { rooms: [], checkedInCount: 0 };
-    const rooms = [...new Set(cleaned.split('/').map(s => s.trim()).filter(Boolean))];
-    return { rooms, checkedInCount: rooms.length };
-  }
-
-  /**
-   * 标准化携程订单字段
-   */
-  function normalizeCtripOrder(raw = {}) {
-    const guestName = normalizeText(
-      raw.guest_name ?? raw.guestName ?? raw.passengerName ?? raw.contactName ?? ''
-    );
-    const idCard = normalizeIdCard(
-      raw.id_card ?? raw.idCard ?? raw.idNumber ?? raw.certNo ?? ''
-    );
-    const phone = normalizeText(
-      raw.phone ?? raw.guest_phone ?? raw.guestPhone ?? raw.contactPhone ?? raw.mobile ?? ''
-    );
-
-    // 平台取到的预订间数（默认 1，一直不变）
-    const bookedRooms = Math.max(
-      1,
-      normalizePositiveInt(
-        raw.booked_rooms ?? raw.bookedRooms ?? raw.roomQuantity ?? raw.rooms,
-        DEFAULT_BOOKED_ROOMS
-      )
-    );
-
-    // 预订间数2（已办理入住间数，默认 0）
-    const bookedRooms2 = normalizePositiveInt(
-      raw.booked_rooms_2 ?? raw.bookedRooms2,
-      DEFAULT_BOOKED_ROOMS_2
-    );
-
-    const days = Math.max(1, parseInt(raw.days ?? raw.nights ?? 1, 10) || 1);
-    const bottomPrice = Number(raw.bottom_price ?? raw.bottomPrice ?? raw.costPrice ?? raw.amount ?? 0) || 0;
-    const statusCode = raw.status !== undefined && raw.status !== null && raw.status !== '' ? Number(raw.status) : 0;
-    const usedRoom = normalizeText(raw.used_room ?? raw.usedRoom ?? '');
-
-    return {
-      orderNo: normalizeText(raw.order_no ?? raw.orderNo ?? raw.ctripOrderId ?? ''),
-      order_no: normalizeText(raw.order_no ?? raw.orderNo ?? raw.ctripOrderId ?? ''),
-      platform: '携程',
-      status: statusCode,
-      statusLabel: parseOrderStatus(statusCode).label,
-      guestName,
-      guest_name: guestName,
-      idCard,
-      id_card: idCard,
-      phone,
-      guest_phone: phone,
-      bookedRooms,
-      booked_rooms: bookedRooms,
-      bookedRooms2,
-      booked_rooms_2: bookedRooms2,
-      days,
-      bottomPrice,
-      bottom_price: bottomPrice,
-      roomTypeHint: normalizeText(raw.roomTypeHint ?? raw.room_type ?? ''),
-      usedRoom,
-      used_room: usedRoom,
-      used: bookedRooms2 >= bookedRooms || Boolean(raw.used)
-    };
-  }
-
-  /**
-   * 拉取携程订单列表（从真实接口或数据库读取，无硬编码测试数据）
-   */
-  async function fetchCtripOrders(fetcher) {
-    if (typeof fetcher !== 'function') {
-      return [];
-    }
-    const list = await fetcher();
-    return Array.isArray(list) ? list.map(normalizeCtripOrder) : [];
-  }
-
-  /**
-   * 携程线上订单办理入住：
-   * 1. 入住前检查 booked_rooms_2 和 used_room 是否已经达到 booked_rooms
-   * 2. 写入 guest_name、id_card、phone
-   * 3. booked_rooms 保持不变，booked_rooms_2 执行 +1
-   */
-  async function checkInCtripOrder(params = {}, apiPost = null) {
-    const orderNo = normalizeText(params.order_no ?? params.orderNo);
-    const roomId = normalizeText(params.room_id ?? params.roomId);
-    const guestName = normalizeText(params.guest_name ?? params.guestName);
-    const idCard = normalizeIdCard(params.id_card ?? params.idCard);
-    const phone = normalizeText(params.phone ?? params.guest_phone ?? params.guestPhone);
-
-    const bookedRooms = Math.max(
-      1,
-      normalizePositiveInt(params.booked_rooms ?? params.bookedRooms, DEFAULT_BOOKED_ROOMS)
-    );
-    const prevBookedRooms2 = normalizePositiveInt(
-      params.booked_rooms_2 ?? params.bookedRooms2,
-      DEFAULT_BOOKED_ROOMS_2
-    );
-    const prevUsedRoom = normalizeText(params.used_room ?? params.usedRoom ?? '');
-    const { rooms: usedRoomList, checkedInCount } = parseUsedRooms(prevUsedRoom);
-
-    if (!guestName || !idCard || !phone) {
-      throw new Error('携程订单办理入住失败：guest_name、id_card、phone 必须完整');
-    }
-
-    if (prevBookedRooms2 >= bookedRooms || checkedInCount >= bookedRooms) {
-      throw new Error(`携程订单 ${orderNo} 已达到最大预订间数（${bookedRooms} 间），禁止重复办理入住`);
-    }
-
-    const nextBookedRooms2 = prevBookedRooms2 + 1;
-    if (roomId && !usedRoomList.includes(roomId)) {
-      usedRoomList.push(roomId);
-    }
-    const nextUsedRoom = usedRoomList.join('/');
-    const isAllCompleted = nextBookedRooms2 >= bookedRooms;
-
-    const payload = {
-      order_no: orderNo,
-      platform: '携程',
-      room_id: roomId,
-      guest_name: guestName,
-      id_card: idCard,
-      phone: phone,
-      booked_rooms: bookedRooms,         // 保持平台原值不变
-      booked_rooms_2: nextBookedRooms2,  // 每次办理入住 +1
-      used_room: nextUsedRoom,
-      used: isAllCompleted ? 1 : 0,
-      checkin_time: params.checkin_time || new Date().toISOString().slice(0, 19).replace('T', ' '),
-      checkout_time: params.checkout_time || ''
-    };
-
-    if (typeof apiPost === 'function') {
-      await apiPost('/api/online-orders/checkin', payload);
-    }
-
-    return payload;
-  }
-
-  const CtripModule = {
-    DEFAULT_BOOKED_ROOMS,
-    DEFAULT_BOOKED_ROOMS_2,
-    ORDER_STATUS_LABELS,
-    parseOrderStatus,
-    parseUsedRooms,
-    normalizeCtripOrder,
-    fetchCtripOrders,
-    checkInCtripOrder
+  return Math.min(90, Math.max(1, parseInt(fallback,10) || 1));
+}
+function normalize(raw, now) {
+  const orderNo = String(raw?.orderId ?? raw?.orderNo ?? raw?.order_no ?? "").trim();
+  if (!orderNo) return null;
+  const orderType = String(raw?.orderType ?? raw?.orderTypeCode ?? "").trim().toUpperCase();
+  const statusText = `${raw?.orderStatusType ?? ""} ${raw?.orderStatusDesc ?? ""} ${raw?.orderTypeDesc ?? ""}`;
+  const canceled = orderType === "C" || /cancel|取消|作废/i.test(statusText);
+  const arrival = dateOnly(raw?.arrival ?? raw?.checkInDate);
+  const departure = dateOnly(raw?.departure ?? raw?.checkOutDate);
+  const quantity = Math.min(100, Math.max(1, parseInt(raw?.quantity ?? raw?.roomQuantity ?? 1,10) || 1));
+  const cost = Number(raw?.totalCostPrice ?? raw?.bottomPrice ?? raw?.bottom_price ?? 0);
+  return {
+    order_no: orderNo, platform: "携程", status: canceled ? 1 : 0,
+    guest_name: String(raw?.clientName ?? raw?.guestName ?? raw?.guest_name ?? "").trim(),
+    id_card: "", phone: "",
+    room_type_hint: String(raw?.roomName ?? raw?.roomTypeName ?? raw?.room_type_hint ?? "").trim(),
+    days: nights(arrival, departure, raw?.liveDays),
+    bottom_price: Number.isFinite(cost) ? Math.max(0, cost) : 0,
+    booked_rooms: quantity, redeemed_rooms: 0,
+    platform_stay_range: arrival && departure ? `${arrival}~${departure}` : arrival || departure,
+    created_at: now, updated_at: now,
   };
-
-  if (typeof module !== 'undefined' && module.exports) {
-    module.exports = CtripModule;
+}
+export async function onRequestOptions({ request }) {
+  return new Response(null, { status:204, headers:cors(request) });
+}
+export async function onRequestPost({ request, env }) {
+  const headers = cors(request);
+  try {
+    const expected = String(env?.CTRIP_SYNC_KEY || "");
+    const supplied = String(request.headers.get("X-Ctrip-Sync-Key") || "");
+    if (!expected || supplied.length < 24 || supplied !== expected) return reply({ok:false,error:"携程同步授权失败"},401,headers);
+    const db = env?.DB;
+    if (!db) return reply({ok:false,error:"D1绑定DB不存在"},500,headers);
+    const body = await request.json();
+    const source = Array.isArray(body?.orderList) ? body.orderList
+      : Array.isArray(body?.data?.orderList) ? body.data.orderList
+      : Array.isArray(body?.orders) ? body.orders : [];
+    const rawList = source.slice(0,20);
+    const now = nowBeijing();
+    const rows = rawList.map(x => normalize(x,now)).filter(Boolean);
+    if (!rows.length) return reply({ok:true,syncedCount:0,receivedCount:source.length,warning:source.length ? "第一页未解析出有效订单" : ""},200,headers);
+    const sql = `INSERT INTO online_orders(
+      order_no,platform,status,guest_name,id_card,phone,room_type_hint,days,bottom_price,
+      used,used_room,reserved_room,booked_rooms,booked_rooms_2,redeemed_rooms,
+      platform_stay_range,actual_stay_range,created_at,updated_at
+    ) VALUES(?1,'携程',?2,?3,'','',?4,?5,?6,0,'','','?7',0,0,?8,'',?9,?9)
+    ON CONFLICT(order_no) DO UPDATE SET
+      status=CASE WHEN excluded.status=1 THEN 1 ELSE online_orders.status END,
+      guest_name=CASE WHEN excluded.guest_name<>'' THEN excluded.guest_name ELSE online_orders.guest_name END,
+      room_type_hint=CASE WHEN excluded.room_type_hint<>'' THEN excluded.room_type_hint ELSE online_orders.room_type_hint END,
+      days=excluded.days,
+      bottom_price=CASE WHEN excluded.bottom_price>0 THEN excluded.bottom_price ELSE online_orders.bottom_price END,
+      booked_rooms=MAX(online_orders.booked_rooms,excluded.booked_rooms,online_orders.redeemed_rooms),
+      platform_stay_range=CASE WHEN excluded.platform_stay_range<>'' THEN excluded.platform_stay_range ELSE online_orders.platform_stay_range END,
+      updated_at=excluded.updated_at`;
+    const statements = rows.map(x => db.prepare(sql).bind(
+      x.order_no,x.status,x.guest_name,x.room_type_hint,x.days,x.bottom_price,
+      String(x.booked_rooms),x.platform_stay_range,x.updated_at
+    ));
+    const version = String(Date.now());
+    statements.push(db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at").bind(JSON.stringify(version),now));
+    await db.batch(statements);
+    return reply({ok:true,syncedCount:rows.length,receivedCount:source.length,orderNos:rows.map(x=>x.order_no),version},200,headers);
+  } catch (error) {
+    return reply({ok:false,error:String(error?.message || error)},500,headers);
   }
-  global.CtripModule = CtripModule;
-})(typeof window !== 'undefined' ? window : globalThis);
+}
