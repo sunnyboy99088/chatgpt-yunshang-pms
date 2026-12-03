@@ -36,13 +36,18 @@ export async function onRequestPost(context) {
     const bottomPrice = (platform === "携程" ? 248 : 228) * days;
     const guestName = `测试客人${Math.floor(100 + Math.random() * 900)}`;
 
-    await db.prepare(`
-      INSERT INTO online_orders (
-        order_no, platform, status, guest_name, id_card, phone, room_type_hint,
-        days, bottom_price, used, used_room, reserved_room, booked_rooms,
-        booked_rooms_2, platform_stay_range, actual_stay_range, created_at, updated_at
-      ) VALUES (?1, ?2, 0, ?3, '', '', ?4, ?5, ?6, 0, '', '', 1, 0, '', '', ?7, ?7)
-    `).bind(orderNo, platform, guestName, "不限房型（待收银手动选房）", days, bottomPrice, now).run();
+    await db.batch([
+      db.prepare(`
+        INSERT INTO online_orders (
+          order_no, platform, status, guest_name, id_card, phone, room_type_hint,
+          days, bottom_price, used, used_room, reserved_room, booked_rooms,
+          booked_rooms_2, platform_stay_range, actual_stay_range, created_at, updated_at
+        ) VALUES (?1, ?2, 0, ?3, '', '', ?4, ?5, ?6, 0, '', '', 1, 0, '', '', ?7, ?7)
+      `).bind(orderNo, platform, guestName, "不限房型（待收银手动选房）", days, bottomPrice, now),
+      db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at)
+        VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`)
+        .bind(JSON.stringify(String(Date.now())),now)
+    ]);
 
     return jsonResp({ ok: true, order: {
       orderNo, platform, status: 0, guestName, idCard: "", phone: "",
