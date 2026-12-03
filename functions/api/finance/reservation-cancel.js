@@ -74,6 +74,11 @@ export async function onRequestPost(context) {
       .bind(`finance:${ledgerId}`,ledgerId,-fee,-deposit,shift.business_date,shift.shift_name,user.id,user.displayName,user.role,createdAt,JSON.stringify({roomId,orderNo:stay.orderNo||""})));
   }
   try{
+    statements.push(db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at)
+      SELECT 'syncVersion',?1,?2 WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?3)
+      ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`)
+      .bind(JSON.stringify(String(Date.now())),createdAt,key));
+
     await db.batch(statements);
     const committed=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
     if(!committed)return fail("预订或线上订单状态已发生变化，取消未完成，数据库已回滚，请刷新后重试",409);
