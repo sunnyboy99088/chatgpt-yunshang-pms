@@ -6747,9 +6747,12 @@ restoreExistingAuthSession();
         peer.value = "";
         previousValues.set(peer, "");
       });
-      if (config.field === "idCard") {
-        const hint = document.getElementById(ids.hint);
-        if (hint) hint.textContent = "请输入完整18位身份证号后自动核验";
+      const hint = document.getElementById(ids.hint);
+      if (hint) {
+        hint.textContent = "请输入完整18位身份证号后自动核验";
+        hint.classList.remove("alert-success", "alert-danger", "alert-warning");
+        hint.classList.add("alert-info");
+        hint.style.display = "";
       }
       return;
     }
