@@ -73,7 +73,8 @@ export async function onRequestPost(context) {
     const orderNo = String(body?.orderNo || "").trim();
     if (!orderNo) return fail("线上入住必须提供订单号");
     order = await db.prepare("SELECT * FROM online_orders WHERE order_no=?1").bind(orderNo).first();
-    if (!order || Number(order.used) !== 0) return fail("线上订单不存在或已经核销", 409);
+    if (!order || Number(order.used) !== 0 || Number(order.status) !== 0) return fail("线上订单不存在、已取消或已经核销", 409);
+    if (String(order.reserved_room || "") && String(order.reserved_room) !== roomId) return fail("该线上订单已预订到其他房间，不能在当前房间办理入住", 409);
     if (String(order.platform) !== channel) return fail("订单平台与收款渠道不一致", 409);
     finalDays = Math.max(1, Math.min(30, Number(order.days) || 1));
     fee = money(order.bottom_price);
@@ -158,7 +159,7 @@ export async function onRequestPost(context) {
       stockDebited.push(item);
     }
     if (order) {
-      const used = await db.prepare("UPDATE online_orders SET used=1, used_room=?1 WHERE order_no=?2 AND used=0")
+      const used = await db.prepare("UPDATE online_orders SET used=1, used_room=?1 WHERE order_no=?2 AND used=0 AND status=0 AND (reserved_room='' OR reserved_room=?1)")
         .bind(roomId, order.order_no).run();
       if (Number(used?.meta?.changes || 0) !== 1) throw new Error("线上订单已被其他操作核销");
       orderClaimed = true;
