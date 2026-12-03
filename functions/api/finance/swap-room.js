@@ -25,8 +25,9 @@ export async function onRequestPost(context) {
   const channel = String(body?.channel||"").trim();
   if (!oldRoomId || !newRoomId || oldRoomId === newRoomId || !/^[A-Za-z0-9_-]{12,100}$/.test(key)) return fail("原房、新房或幂等编号无效");
   const db = context.env.DB;
-  const prior = await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
-  if (prior) { let x={}; try{x=JSON.parse(prior.result_json||"{}");}catch{} return jsonResp({ok:true,replay:true,...x}); }
+  const prior = await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+  if (prior) {
+    if (prior.operation_type !== 'swap_room') return fail("幂等请求编号已被其他业务使用，请刷新后重试",409); let x={}; try{x=JSON.parse(prior.result_json||"{}");}catch{} return jsonResp({ok:true,replay:true,...x}); }
 
   const [oldRoom,newRoom,shift] = await Promise.all([
     db.prepare("SELECT * FROM rooms WHERE room_no=?1").bind(oldRoomId).first(),
@@ -102,7 +103,7 @@ export async function onRequestPost(context) {
     .bind(operationId,key,ledgerId,newRoomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),oldRoomId,oldMarker,newRoomId));
   try {
     await db.batch(statements);
-    const committed=await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+    const committed=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
     if (!committed) {
       // D1 batch 不会因条件 UPDATE 影响 0 行自动回滚；仅撤销本请求已经打上标记的房态。
       await db.batch([
