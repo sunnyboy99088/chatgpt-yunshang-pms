@@ -130,9 +130,9 @@ export async function onRequestPost(context) {
 
   const statements = [];
   rentedPeripherals.forEach((item, index) => {
-    statements.push(db.prepare(`INSERT INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator)
-      VALUES(?1,'borrow',?2,'酒店',?3,?4,?5,'入住借出',?6,0,0,?7)`)
-      .bind(`PB${key}_${index}`, createdAt, `${roomId}房`, guestName, item.name, item.qty, user.displayName));
+    statements.push(db.prepare(`INSERT INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator,peri_id)
+      VALUES(?1,'borrow',?2,'酒店',?3,?4,?5,'入住借出',?6,0,0,?7,?8)`)
+      .bind(`PB${key}_${index}`, createdAt, `${roomId}房`, guestName, item.name, item.qty, user.displayName, item.periId));
     statements.push(db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json)
       VALUES(?1,'checkin_borrow',?2,?3,?4,?5,?6,?7,?8,?9,?10)`)
       .bind(`inventory:checkin:${key}:${index}`, item.name, item.qty, user.id, user.displayName, user.role, createdAt, shift.business_date, shift.shift_name, JSON.stringify({roomId,periId:item.periId,qty:item.qty})));
