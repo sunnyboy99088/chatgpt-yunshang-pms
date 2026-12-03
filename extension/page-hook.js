@@ -59,7 +59,7 @@
   };
   const emit = (platform, data) => {
     const payload = extract(platform, data);
-    if (!payload || !payload.orders.length) return;
+    if (!payload) return;
     window.postMessage({ source: "YSPMS_OTA_CAPTURE", payload }, "*");
   };
   const captureRequest = async (platform, input, init) => {
