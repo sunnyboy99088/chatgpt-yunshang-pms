@@ -68,7 +68,7 @@ export async function onRequestPost(c){
   if(action==="cafe_borrow"){
    if(b.bulk===true&&!manager)return fail("网吧外设批量租借仅主管及超级管理员可办理",403);
    const guest=txt(b.guestName,100),machine=txt(b.machineNo,50),card=txt(b.idCard,30).toUpperCase(),phone=txt(b.phone,30),channel=txt(b.channel,80),rent=Number(b.rentFee),deposit=Number(b.deposit||0);
-   if(!p||!p.active||!guest||!machine||!/^[0-9]{17}[0-9X]$/.test(card)||!/^1[3-9]\\d{9}$/.test(phone)||!channel||!Number.isInteger(qty)||qty<1||qty>50||!Number.isFinite(rent)||rent<0||rent>Number(p.rent_fee||0)*qty||!Number.isFinite(deposit)||deposit<0||deposit>100000)return fail("网吧租借资料无效");
+   if(!p||!p.active||!guest||!machine||!/^[0-9]{17}[0-9X]$/.test(card)||!/^1[3-9]\d{9}$/.test(phone)||!channel||!Number.isInteger(qty)||qty<1||qty>50||!Number.isFinite(rent)||rent<0||rent>Number(p.rent_fee||0)*qty||!Number.isFinite(deposit)||deposit<0||deposit>100000)return fail("网吧租借资料无效");
    const channelRow=await db.prepare("SELECT name FROM payment_channels WHERE name=?1 AND channel_type='offline' AND enabled=1").bind(channel).first();
    if(!channelRow)return fail("网吧租借收款渠道不存在或已停用",409);
    const rentalId=`CF${crypto.randomUUID().replace(/-/g,"")}`,expectedAvailable=num(p.available)-qty;
