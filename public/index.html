@@ -3659,7 +3659,6 @@ async function submitCheckIn() {
       });
     }
     // 入住 API 已在服务端原子完成房态、财务流水、外设库存和审计记录写入。
-    // 这里不能再调用 pushStateToCloudDb()：它会上传整份 PMS 快照并触发大量 D1 校验/写入，
     // 入住数据会被重复同步，造成首次确认入住明显卡顿。只读取一次服务端最新状态即可。
     await refreshPeripheralServerState();
     // 入住 API 已写入 D1；重新读取服务端班次上下文，确保交班页立即按当前班次计算。
@@ -6529,7 +6528,6 @@ setInterval(async () => {
   setInterval(updateClock, 1000);
 })();
 
-state = observePmsState(state);
 syncStatDateDefaultsToToday(true);
 restoreExistingAuthSession();
 
