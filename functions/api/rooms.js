@@ -11,6 +11,7 @@ export async function onRequestPost(context) {
   try { body = await context.request.json(); } catch { return fail("请求数据格式错误"); }
   const action = clean(body?.action, 40);
   const now = new Date().toISOString();
+  const bumpVersion = () => db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`).bind(JSON.stringify(String(Date.now())),now);
 
   try {
     if (action === "create") {
@@ -23,9 +24,12 @@ export async function onRequestPost(context) {
       const exists = await db.prepare("SELECT 1 FROM rooms WHERE room_no=?1").bind(roomNo).first();
       if (exists) return fail("房号已存在", 409);
       const uid = crypto.randomUUID();
-      await db.prepare(`INSERT INTO rooms (id,room_no,type,today_day_price,max_check_in_days,today_hour_price,default_day_price,default_hour_price,ota_bottom_ref,status,pc_cpu,pc_gpu,pc_monitor,pc_ram,stay_json,updated_at)
-        VALUES (?1,?2,?3,?4,1,?5,?4,?5,?6,'free',?7,?8,?9,?10,NULL,?11)`)
-        .bind(uid,roomNo,type,dayPrice,hourPrice,Math.max(98,dayPrice-40),clean(body.pc?.cpu),clean(body.pc?.gpu),clean(body.pc?.monitor),clean(body.pc?.ram),now).run();
+      await db.batch([
+        db.prepare(`INSERT INTO rooms (id,room_no,type,today_day_price,max_check_in_days,today_hour_price,default_day_price,default_hour_price,ota_bottom_ref,status,pc_cpu,pc_gpu,pc_monitor,pc_ram,stay_json,updated_at)
+          VALUES (?1,?2,?3,?4,1,?5,?4,?5,?6,'free',?7,?8,?9,?10,NULL,?11)`)
+          .bind(uid,roomNo,type,dayPrice,hourPrice,Math.max(98,dayPrice-40),clean(body.pc?.cpu),clean(body.pc?.gpu),clean(body.pc?.monitor),clean(body.pc?.ram),now),
+        bumpVersion()
+      ]);
       return jsonResp({ok:true,room:{roomUid:uid,id:roomNo,type,status:"free",stay:null,pc:body.pc||{}}});
     }
 
@@ -38,8 +42,11 @@ export async function onRequestPost(context) {
       if (!['admin','director'].includes(user.role)) return fail("无权修改房间配置",403);
       const pc = body.pc || {};
       if (user.role === "director") {
-        await db.prepare("UPDATE rooms SET pc_cpu=?1,pc_gpu=?2,pc_monitor=?3,pc_ram=?4,updated_at=?5 WHERE id=?6")
-          .bind(clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),now,room.id).run();
+        await db.batch([
+          db.prepare("UPDATE rooms SET pc_cpu=?1,pc_gpu=?2,pc_monitor=?3,pc_ram=?4,updated_at=?5 WHERE id=?6")
+            .bind(clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),now,room.id),
+          bumpVersion()
+        ]);
       } else {
         const newNo=clean(body.newRoomNo,40)||roomNo, type=clean(body.type,80)||room.type;
         const hasDayPrice = body.dayPrice !== undefined && body.dayPrice !== null && body.dayPrice !== "";
@@ -59,7 +66,8 @@ export async function onRequestPost(context) {
             .bind(newNo,type,clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),dayPrice,defaultDayPrice,hourPrice,defaultHourPrice,now,room.id),
           ...(newNo!==roomNo ? [
             db.prepare("UPDATE online_orders SET reserved_room=?1 WHERE reserved_room=?2").bind(newNo,roomNo)
-          ] : [])
+          ] : []),
+          bumpVersion()
         ]);
       }
       return jsonResp({ok:true});
@@ -69,21 +77,31 @@ export async function onRequestPost(context) {
       if (user.role !== "admin") return fail("仅超级管理员可修改房价",403);
       const values = [body.todayDayPrice, body.todayHourPrice, body.defaultDayPrice, body.defaultHourPrice].map(Number);
       if (values.some(v => !Number.isFinite(v) || v < 0 || v > 100000)) return fail("房价必须在0至100000元之间");
-      await db.prepare(`UPDATE rooms SET today_day_price=?1,max_check_in_days=?2,today_hour_price=?3,default_day_price=?4,default_hour_price=?5,updated_at=?6 WHERE id=?7`)
-        .bind(values[0],Math.max(1,Math.min(60,Number(body.maxCheckInDays)||1)),values[1],values[2],values[3],now,room.id).run();
+      await db.batch([
+        db.prepare(`UPDATE rooms SET today_day_price=?1,max_check_in_days=?2,today_hour_price=?3,default_day_price=?4,default_hour_price=?5,updated_at=?6 WHERE id=?7`)
+          .bind(values[0],Math.max(1,Math.min(60,Number(body.maxCheckInDays)||1)),values[1],values[2],values[3],now,room.id),
+        bumpVersion()
+      ]);
       return jsonResp({ok:true});
     }
 
     if (action === "finish_cleaning") {
-      const result=await db.prepare("UPDATE rooms SET status='free',updated_at=?1 WHERE id=?2 AND status='cleaning' AND stay_json IS NULL").bind(now,room.id).run();
-      if(Number(result?.meta?.changes||0)!==1) return fail("房间状态已变化，或仍有入住信息，无法置为空闲",409);
+      const result=await db.batch([
+        db.prepare("UPDATE rooms SET status='free',updated_at=?1 WHERE id=?2 AND status='cleaning' AND stay_json IS NULL").bind(now,room.id),
+        db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at) SELECT 'syncVersion',?1,?2 WHERE changes()=1 ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`).bind(JSON.stringify(String(Date.now())),now)
+      ]);
+      if(Number(result?.[0]?.meta?.changes||0)!==1) return fail("房间状态已变化，或仍有入住信息，无法置为空闲",409);
       return jsonResp({ok:true});
     }
 
     if (action === "delete") {
       if(user.role!=="admin") return fail("仅超级管理员可删除房间",403);
       if(room.status!=="free"||room.stay_json) return fail("只能删除空闲且没有入住信息的房间",409);
-      await db.prepare("DELETE FROM rooms WHERE id=?1 AND status='free' AND stay_json IS NULL").bind(room.id).run();
+      const result=await db.batch([
+        db.prepare("DELETE FROM rooms WHERE id=?1 AND status='free' AND stay_json IS NULL").bind(room.id),
+        db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at) SELECT 'syncVersion',?1,?2 WHERE changes()=1 ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`).bind(JSON.stringify(String(Date.now())),now)
+      ]);
+      if(Number(result?.[0]?.meta?.changes||0)!==1) return fail("房间状态已变化，删除未完成，请刷新后重试",409);
       return jsonResp({ok:true});
     }
     return fail("不支持的房间操作");
