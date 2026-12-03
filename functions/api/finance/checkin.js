@@ -158,15 +158,17 @@ export async function onRequestPost(context) {
     );
   }
 
-  const stockGate=`(SELECT COUNT(*) FROM inventory_audit_events WHERE event_id IN (${rentedPeripherals.map(()=>"?").join(",")||"SELECT NULL WHERE 0"}))=?`;
   const stockEventIds=rentedPeripherals.map(item=>`inventory:checkin:${key}:${item.periId}`);
-  const commitGate=`${roomGate}${orderGate} AND ${stockGate}`;
+  const stockIdPlaceholders=stockEventIds.map((_,i)=>`?${15+i}`).join(",")||"SELECT NULL WHERE 0";
+  const commitGate=`EXISTS(SELECT 1 FROM rooms WHERE room_no=?10 AND status='occupied' AND stay_json=?11 AND updated_at=?12)`
+    + (order ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?13 AND used=1 AND used_room=?14)" : "")
+    + ` AND (SELECT COUNT(*) FROM inventory_audit_events WHERE event_id IN (${stockIdPlaceholders}))=?${15+stockEventIds.length}`;
   const commitGateValues=[...roomGateValues,...orderGateValues,...stockEventIds,rentedPeripherals.length];
 
   statements.push(
     db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
       VALUES(?1,?2,CASE WHEN ${commitGate} THEN 'checkin' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9)`)
-      .bind(key,operationId,...commitGateValues,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result)),
+      .bind(operationId,key,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),...commitGateValues),
     db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
       SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkin',?10,?11,?12,?13,?14,?15,0
       WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?16)`)
