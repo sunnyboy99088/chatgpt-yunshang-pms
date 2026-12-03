@@ -17,12 +17,15 @@ export async function onRequestPost(context) {
       if (!["admin", "director"].includes(user.role)) return fail("仅主管及超级管理员可添加房间", 403);
       const roomNo = clean(body.roomNo, 40), type = clean(body.type, 80);
       if (!roomNo || !type) return fail("房号和房型不能为空");
+      const dayPrice = body.dayPrice === undefined || body.dayPrice === null || body.dayPrice === "" ? 228 : Number(body.dayPrice);
+      const hourPrice = body.hourPrice === undefined || body.hourPrice === null || body.hourPrice === "" ? 88 : Number(body.hourPrice);
+      if (!Number.isFinite(dayPrice) || dayPrice < 0 || dayPrice > 100000 || !Number.isFinite(hourPrice) || hourPrice < 0 || hourPrice > 100000) return fail("房间日价和钟点价必须在0至100000元之间");
       const exists = await db.prepare("SELECT 1 FROM rooms WHERE room_no=?1").bind(roomNo).first();
       if (exists) return fail("房号已存在", 409);
       const uid = crypto.randomUUID();
       await db.prepare(`INSERT INTO rooms (id,room_no,type,today_day_price,max_check_in_days,today_hour_price,default_day_price,default_hour_price,ota_bottom_ref,status,pc_cpu,pc_gpu,pc_monitor,pc_ram,stay_json,updated_at)
         VALUES (?1,?2,?3,?4,1,?5,?4,?5,?6,'free',?7,?8,?9,?10,NULL,?11)`)
-        .bind(uid,roomNo,type,Number(body.dayPrice)||228,Number(body.hourPrice)||88,Math.max(98,(Number(body.dayPrice)||228)-40),clean(body.pc?.cpu),clean(body.pc?.gpu),clean(body.pc?.monitor),clean(body.pc?.ram),now).run();
+        .bind(uid,roomNo,type,dayPrice,hourPrice,Math.max(98,dayPrice-40),clean(body.pc?.cpu),clean(body.pc?.gpu),clean(body.pc?.monitor),clean(body.pc?.ram),now).run();
       return jsonResp({ok:true,room:{roomUid:uid,id:roomNo,type,status:"free",stay:null,pc:body.pc||{}}});
     }
 
@@ -39,6 +42,9 @@ export async function onRequestPost(context) {
           .bind(clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),now,room.id).run();
       } else {
         const newNo=clean(body.newRoomNo,40)||roomNo, type=clean(body.type,80)||room.type;
+        const dayPrice = body.dayPrice === undefined || body.dayPrice === null || body.dayPrice === "" ? Number(room.today_day_price) : Number(body.dayPrice);
+        const hourPrice = body.hourPrice === undefined || body.hourPrice === null || body.hourPrice === "" ? Number(room.today_hour_price) : Number(body.hourPrice);
+        if (!Number.isFinite(dayPrice) || dayPrice < 0 || dayPrice > 100000 || !Number.isFinite(hourPrice) || hourPrice < 0 || hourPrice > 100000) return fail("房间日价和钟点价必须在0至100000元之间");
         if (newNo!==roomNo) {
           const dup=await db.prepare("SELECT 1 FROM rooms WHERE room_no=?1 AND id<>?2").bind(newNo,room.id).first();
           if(dup) return fail("新房号已存在",409);
@@ -46,7 +52,7 @@ export async function onRequestPost(context) {
         await db.batch([
           db.prepare(`UPDATE rooms SET room_no=?1,type=?2,pc_cpu=?3,pc_gpu=?4,pc_monitor=?5,pc_ram=?6,
             today_day_price=?7,default_day_price=?8,today_hour_price=?9,default_hour_price=?10,updated_at=?11 WHERE id=?12`)
-            .bind(newNo,type,clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),Number(body.dayPrice)||room.today_day_price,Number(body.dayPrice)||room.default_day_price,Number(body.hourPrice)||room.today_hour_price,Number(body.hourPrice)||room.default_hour_price,now,room.id),
+            .bind(newNo,type,clean(pc.cpu),clean(pc.gpu),clean(pc.monitor),clean(pc.ram),dayPrice,dayPrice,hourPrice,hourPrice,now,room.id),
           ...(newNo!==roomNo ? [
             db.prepare("UPDATE online_orders SET reserved_room=?1 WHERE reserved_room=?2").bind(newNo,roomNo)
           ] : [])
@@ -57,8 +63,10 @@ export async function onRequestPost(context) {
 
     if (action === "prices") {
       if (user.role !== "admin") return fail("仅超级管理员可修改房价",403);
+      const values = [body.todayDayPrice, body.todayHourPrice, body.defaultDayPrice, body.defaultHourPrice].map(Number);
+      if (values.some(v => !Number.isFinite(v) || v < 0 || v > 100000)) return fail("房价必须在0至100000元之间");
       await db.prepare(`UPDATE rooms SET today_day_price=?1,max_check_in_days=?2,today_hour_price=?3,default_day_price=?4,default_hour_price=?5,updated_at=?6 WHERE id=?7`)
-        .bind(Math.max(0,Number(body.todayDayPrice)||0),Math.max(1,Math.min(60,Number(body.maxCheckInDays)||1)),Math.max(0,Number(body.todayHourPrice)||0),Math.max(0,Number(body.defaultDayPrice)||0),Math.max(0,Number(body.defaultHourPrice)||0),now,room.id).run();
+        .bind(values[0],Math.max(1,Math.min(60,Number(body.maxCheckInDays)||1)),values[1],values[2],values[3],now,room.id).run();
       return jsonResp({ok:true});
     }
 
