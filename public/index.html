@@ -2775,12 +2775,12 @@ async function simulateNewOnlineOrder() {
   }
 }
 function updateTopBar() {
-  const unused = state.onlineOrders.filter(o => !o.used);
+  const unused = state.onlineOrders.filter(o => Number(o.status || 0) === 0 && !o.used);
   document.getElementById('otaBadgeCount').textContent = unused.length;
 }
 
 function openOtaPoolModal() {
-  const unused = state.onlineOrders.filter(o => !o.used);
+  const unused = state.onlineOrders.filter(o => Number(o.status || 0) === 0 && !o.used);
   const body = document.getElementById('otaPoolBody');
   if (!unused.length) {
     body.innerHTML = '<div style="text-align:center;padding:30px;color:#64748B;">暂无待核销线上订单，可点击顶部“+ 模拟新线上订单”测试</div>';
@@ -2805,7 +2805,21 @@ function openOtaPoolModal() {
 
 function verifyOtaOrderToCheckIn(orderNo) {
   closeModal('otaPoolModal');
-  const availRoom = state.rooms.find(r => r.status === 'free' || r.status === 'reserved');
+  const order = state.onlineOrders.find(o => o.orderNo === orderNo);
+  if (!order || Number(order.status || 0) !== 0 || order.used) {
+    showToast('该订单已取消或已核销，不能办理入住', 'error');
+    return;
+  }
+  let availRoom = null;
+  if (order.reservedRoom) {
+    availRoom = state.rooms.find(r => r.id === order.reservedRoom && r.status === 'reserved');
+    if (!availRoom) {
+      showToast(`订单已绑定${order.reservedRoom}房，但该房间当前不是有效预订状态，请先核对房态`, 'error');
+      return;
+    }
+  } else {
+    availRoom = state.rooms.find(r => r.status === 'free');
+  }
   if (!availRoom) {
     showToast('当前没有可办理入住的房间', 'error');
     return;
@@ -4107,7 +4121,7 @@ function switchExtendPayMode(mode) {
 // [新增] 按平台筛选线上续住订单
 function onExtOnlinePlatformChange() {
   const plat = document.getElementById('extOnlinePlatform')?.value || '';
-  const orders = state.onlineOrders.filter(o => o.platform === plat && !o.used);
+  const orders = state.onlineOrders.filter(o => o.platform === plat && Number(o.status || 0) === 0 && !o.used && !o.reservedRoom);
   const sel = document.getElementById('extOnlineOrderSelect');
   const warnBox = document.getElementById('extOnlineWarn');
   const submitBtn = document.getElementById('extSubmitBtn');
@@ -4141,10 +4155,10 @@ function onSelectExtPlatformOrder() {
   const submitBtn = document.getElementById('extSubmitBtn');
   if (!ord) return;
 
-  if (ord.used) {
+  if (ord.used || Number(ord.status || 0) !== 0 || ord.reservedRoom) {
     if (warnBox) {
       warnBox.style.display = 'block';
-      warnBox.textContent = `防重复核销拦截：订单【${ord.orderNo}】已被使用，禁止重复续住核销。`;
+      warnBox.textContent = `该订单已取消、核销或被预订，不能用于续住核销。`;
     }
     if (submitBtn) submitBtn.disabled = true;
     return;
