@@ -88,7 +88,7 @@ export async function onRequestPost(context) {
     fee = money(Number(order.bottom_price) || 0);
     deposit = 0;
   }
-  if (!/^1[3-9]\\d{9}$/.test(phone)) return fail("联系电话必须是有效的中国大陆11位手机号码");
+  if (!/^1[3-9]\d{9}$/.test(phone)) return fail("联系电话必须是有效的中国大陆11位手机号码");
   const checkoutDate = addDays(arriveDate, days);
   const checkoutTime = `${checkoutDate} 14:00`;
 
