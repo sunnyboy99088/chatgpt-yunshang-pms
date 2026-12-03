@@ -124,10 +124,10 @@ export async function onRequestPost(context) {
       WHERE EXISTS(SELECT 1 FROM pms_active_shift WHERE id=1 AND shift_name=?9 AND business_date=?10)
       AND (SELECT COUNT(*) FROM ledger_records WHERE id IN (SELECT value FROM json_each(?11)) AND locked=1)=?12`)
       .bind(operationId, key, operationRef, user.id, cashier, user.role, at, JSON.stringify(result), shift.shift_name, shift.business_date, idsJson, ids.length),
-    db.prepare(`INSERT INTO shift_handover_records(handover_id,biz_date,shift_name,cashier_id,cashier_name,pms_by_channel_json,actual_by_channel_json,pms_offline_total,actual_offline_total,overage,shortage,channel_mismatch,locked_ledger_ids_json,ledger_count,created_at)
-      SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15
-      WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?16)`)
-      .bind(handoverId, shift.business_date, shift.shift_name, user.id, cashier, JSON.stringify(summary.pmsByChannel), JSON.stringify(actualByChannel), summary.offlineNet, actualTotal, overage, shortage, channelMismatch ? 1 : 0, idsJson, ids.length, at, key),
+    db.prepare(`INSERT INTO shift_handover_records(handover_id,biz_date,shift_name,cashier_id,cashier_name,pms_by_channel_json,actual_by_channel_json,pms_offline_total,actual_offline_total,overage,shortage,channel_mismatch,locked_ledger_ids_json,ledger_count,deposit_net,deposit_held_balance,created_at)
+      SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17
+      WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?18)`)
+      .bind(handoverId, shift.business_date, shift.shift_name, user.id, cashier, JSON.stringify(summary.pmsByChannel), JSON.stringify(actualByChannel), summary.offlineNet, actualTotal, overage, shortage, channelMismatch ? 1 : 0, idsJson, ids.length, summary.depositNet, summary.depositHeldBalance, at, key),
     db.prepare(`UPDATE pms_active_shift SET shift_name=?1,business_date=?2,opened_by=?3,opened_by_name=?4,opened_at=?5
       WHERE id=1 AND shift_name=?6 AND business_date=?7 AND EXISTS(SELECT 1 FROM shift_handover_records WHERE handover_id=?8)`)
       .bind(nextShift, nextBusinessDate, user.id, nextCashier, at, shift.shift_name, shift.business_date, handoverId),
