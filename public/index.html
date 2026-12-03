@@ -6693,6 +6693,15 @@ restoreExistingAuthSession();
       const data = await response.json();
       if (!response.ok || !data.ok || input.value.trim() !== q) return;
       const records = Array.isArray(data.records) ? data.records : [];
+      if (field === "name") {
+        // 姓名输入采用“完整姓名精确匹配才自动填充”；部分姓名不自动补全，
+        // 避免输入两个字母/汉字时因历史记录只有一条而误填客户资料。
+        const normalizeName = value => String(value || "").trim().replace(/\s+/g, "").toLocaleLowerCase();
+        const exactRecords = records.filter(record => normalizeName(record.guestName) === normalizeName(q));
+        if (exactRecords.length === 1) fillGroup(ids, exactRecords[0]);
+        else if (exactRecords.length > 1) showChoices(input, ids, exactRecords);
+        return;
+      }
       if (records.length === 1) fillGroup(ids, records[0]);
       else if (records.length > 1) showChoices(input, ids, records);
     } catch (error) {
