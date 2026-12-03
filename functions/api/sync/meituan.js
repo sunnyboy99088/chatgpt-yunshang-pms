@@ -66,8 +66,7 @@ function extractDateStr(rawDate, timestampMs) {
 }
 
 function calcDays(raw, checkInDate, checkOutDate) {
-  const totalRN = Number(raw?.partRefundInfo?.totalRoomNightCount);
-  if (Number.isFinite(totalRN) && totalRN > 0) return totalRN;
+  // 多房订单的 totalRoomNightCount 是总间夜，不是单间入住晚数。
   if (checkInDate && checkOutDate) {
     const t1 = Date.parse(`${checkInDate}T00:00:00+08:00`);
     const t2 = Date.parse(`${checkOutDate}T00:00:00+08:00`);
