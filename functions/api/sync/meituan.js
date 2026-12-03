@@ -77,15 +77,27 @@ function calcDays(raw, checkInDate, checkOutDate) {
   return Math.max(1, parseInt(raw?.days ?? raw?.nights ?? 1, 10) || 1);
 }
 
-function mapRawStatusToCode(rawStatus, rawLabel) {
-  if (typeof rawStatus === "number" || /^\d+$/.test(String(rawStatus ?? "").trim())) {
-    return Number(rawStatus);
-  }
-  const s = String(rawStatus || "").trim().toUpperCase();
+function mapRawStatusToCode(rawStatus, rawLabel, rawCheckInStatus, rawAppointmentStatus) {
+  const s = String(rawStatus ?? "").trim().toUpperCase();
   const label = String(rawLabel || "").trim();
-  if (s === "CANCELED" || s === "CANCELLED" || s === "REFUNDED" || label.includes("取消")) {
-    return 1;
-  }
+  const checkInStatus = String(rawCheckInStatus ?? "").trim().toUpperCase();
+  const appointmentStatus = String(rawAppointmentStatus ?? "").trim().toUpperCase();
+
+  // 取消/退款优先判定；已入住/已消费订单也不能再进入PMS待入住列表。
+  if (
+    s === "CANCELED" || s === "CANCELLED" || s === "REFUNDED" ||
+    label.includes("取消") || label.includes("退款")
+  ) return 1;
+
+  // 美团订单接口：CONSUMED、checkInStatus=4、appointmentStatus=1110 表示已入住/已消费。
+  if (
+    s === "CONSUMED" || s === "CHECKED_IN" || s === "CHECKIN" ||
+    checkInStatus === "4" || appointmentStatus === "1110" ||
+    label.includes("已入住") || label.includes("已入住房") || label.includes("已消费")
+  ) return 1;
+
+  // 保留接口明确提供的数字状态；其他待处理状态均作为未入住。
+  if (/^\\d+$/.test(s)) return Number(s) === 1 ? 1 : 0;
   return 0;
 }
 
@@ -139,7 +151,7 @@ function normalizeToOnlineOrder(raw, nowStr) {
 
   const statusCode =
     raw?.status !== undefined && raw?.status !== null && raw?.status !== ""
-      ? mapRawStatusToCode(raw.status, raw.orderDisplayLabel)
+      ? mapRawStatusToCode(raw.status, raw.orderDisplayLabel, raw.checkInStatus, raw.appointmentStatus)
       : 0;
 
   const usedRoom = String(raw?.used_room ?? raw?.usedRoom ?? raw?.roomNo ?? "").trim();
