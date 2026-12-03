@@ -84,7 +84,7 @@ export async function onRequestPost({ request, env }) {
       order_no,platform,status,guest_name,id_card,phone,room_type_hint,days,bottom_price,
       used,used_room,reserved_room,booked_rooms,booked_rooms_2,redeemed_rooms,
       platform_stay_range,actual_stay_range,created_at,updated_at
-    ) VALUES(?1,'携程',?2,?3,'','',?4,?5,?6,0,'','','?7',0,0,?8,'',?9,?9)
+    ) VALUES(?1,'携程',?2,?3,'','',?4,?5,?6,0,'','',?7,0,0,?8,'',?9,?9)
     ON CONFLICT(order_no) DO UPDATE SET
       status=CASE WHEN excluded.status=1 THEN 1 ELSE online_orders.status END,
       guest_name=CASE WHEN excluded.guest_name<>'' THEN excluded.guest_name ELSE online_orders.guest_name END,
