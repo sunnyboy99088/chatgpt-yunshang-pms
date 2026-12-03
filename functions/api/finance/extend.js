@@ -11,8 +11,8 @@ export async function onRequestPost(context){
  if(!roomId||! /^[A-Za-z0-9_-]{12,100}$/.test(key))return fail("房间编号或幂等请求编号无效");
  if(!["offline","online"].includes(mode))return fail("续住方式无效");
  const db=context.env.DB;
- const prior=await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
- if(prior){let x={};try{x=JSON.parse(prior.result_json||"{}");}catch{}return jsonResp({ok:true,replay:true,...x});}
+ const prior=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
+ if(prior){if(prior.operation_type!=='extend')return fail("幂等请求编号已被其他业务使用，请刷新后重试",409);let x={};try{x=JSON.parse(prior.result_json||"{}");}catch{}return jsonResp({ok:true,replay:true,...x});}
  const room=await db.prepare("SELECT * FROM rooms WHERE room_no=?1").bind(roomId).first();
  if(!room||room.status!=="occupied"||!room.stay_json)return fail("房间当前不是有效入住状态",409);
  let stay;try{stay=JSON.parse(room.stay_json);}catch{return fail("入住资料异常，已阻止续住",409);}
@@ -57,7 +57,7 @@ export async function onRequestPost(context){
    return jsonResp({ok:true,...result});
  }catch(err){
    try{await db.prepare("UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4").bind(room.stay_json,createdAt,roomId,JSON.stringify(updatedStay)).run();if(orderClaimed&&order)await db.prepare("UPDATE online_orders SET used=0,used_room='' WHERE order_no=?1 AND used_room=?2").bind(order.order_no,`${roomId}(续住)`).run();}catch(e){console.error("续住回滚失败",e);}
-   const replay=await db.prepare("SELECT result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(()=>null);if(replay){let x={};try{x=JSON.parse(replay.result_json||"{}");}catch{}return jsonResp({ok:true,replay:true,...x});}
+   const replay=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first().catch(()=>null);if(replay){let x={};try{x=JSON.parse(replay.result_json||"{}");}catch{}return jsonResp({ok:true,replay:true,...x});}
    console.error("服务端续住失败",err);return fail("续住记账未完成，请刷新房态确认后重试",409);
  }
 }
