@@ -120,7 +120,7 @@ function normalizeToOnlineOrder(raw, nowStr) {
     1,
     parseInt(raw?.booked_rooms ?? raw?.bookedRooms ?? raw?.roomCount ?? raw?.rooms ?? 1, 10) || 1
   );
-  const bookedRooms2 = Math.max(0, parseInt(raw?.booked_rooms_2 ?? raw?.bookedRooms2 ?? 0, 10) || 0);
+  // booked_rooms_2 是历史兼容字段，不再作为正式核销数。
 
   const checkInDate = extractDateStr(raw?.checkInDateString, raw?.checkInDate);
   const checkOutDate = extractDateStr(raw?.checkOutDateString, raw?.checkOutDate);
@@ -144,7 +144,8 @@ function normalizeToOnlineOrder(raw, nowStr) {
       : 0;
 
   const usedRoom = String(raw?.used_room ?? raw?.usedRoom ?? raw?.roomNo ?? "").trim();
-  const used = bookedRooms2 >= bookedRooms || Boolean(raw?.used) ? 1 : 0;
+  const redeemedRooms = Math.max(0, parseInt(raw?.redeemed_rooms ?? raw?.redeemedRooms ?? 0, 10) || 0);
+  const used = redeemedRooms >= bookedRooms ? 1 : 0;
 
   return {
     order_no: orderNo,
@@ -160,7 +161,8 @@ function normalizeToOnlineOrder(raw, nowStr) {
     used_room: usedRoom,
     reserved_room: "",
     booked_rooms: bookedRooms,
-    booked_rooms_2: bookedRooms2,
+    booked_rooms_2: 0,
+    redeemed_rooms: redeemedRooms,
     platform_stay_range: platformStayRange,
     actual_stay_range: "",
     created_at: String(raw?.created_at ?? raw?.bookingTimeString ?? raw?.aptCreatTimeString ?? nowStr),
@@ -220,13 +222,13 @@ export async function onRequestPost({ request, env }) {
       INSERT INTO online_orders (
         order_no, platform, status, guest_name, id_card, phone,
         room_type_hint, days, bottom_price, used, used_room, reserved_room,
-        booked_rooms, booked_rooms_2, platform_stay_range, actual_stay_range,
+        booked_rooms, booked_rooms_2, redeemed_rooms, platform_stay_range, actual_stay_range,
         created_at, updated_at
       ) VALUES (
         ?1, ?2, ?3, ?4, ?5, ?6,
         ?7, ?8, ?9, ?10, ?11, ?12,
-        ?13, ?14, ?15, ?16,
-        ?17, ?18
+        ?13, ?14, ?15, ?16, ?17,
+        ?18, ?19
       )
       ON CONFLICT(order_no) DO UPDATE SET
         status = CASE
@@ -254,7 +256,7 @@ export async function onRequestPost({ request, env }) {
           WHEN excluded.bottom_price > 0 THEN excluded.bottom_price
           ELSE online_orders.bottom_price
         END,
-        booked_rooms = excluded.booked_rooms,
+        booked_rooms = MAX(online_orders.booked_rooms, excluded.booked_rooms, online_orders.redeemed_rooms),
         platform_stay_range = CASE
           WHEN excluded.platform_stay_range != '' THEN excluded.platform_stay_range
           ELSE online_orders.platform_stay_range
@@ -278,6 +280,7 @@ export async function onRequestPost({ request, env }) {
         r.reserved_room,
         r.booked_rooms,
         r.booked_rooms_2,
+        r.redeemed_rooms,
         r.platform_stay_range,
         r.actual_stay_range,
         r.created_at,
