@@ -170,8 +170,8 @@ export async function onRequestPost(context) {
     db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
       VALUES(?1,?2,CASE WHEN ${commitGate} THEN 'checkin' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9)`)
       .bind(operationId,key,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),...commitGateValues),
-    db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
-      SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkin',?10,?11,?12,?13,?14,?15,0
+    db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone)
+      SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkin',?10,?11,?12,?13,?14,?15,0,json_extract((SELECT stay_json FROM rooms WHERE room_no=?5),'$.phone')
       WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?16)`)
       .bind(ledgerId,shift.business_date,now.time,shift.shift_name,roomId,guestName,idCard,mode,channel,ledger.desc,ledger.stdFee,ledger.fee,ledger.deposit,user.displayName,ledger.auditStatus,key),
     db.prepare(`INSERT INTO finance_audit_events(event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
