@@ -189,6 +189,11 @@ export async function onRequestPost(context) {
       .bind(`PB${key}_${i}`,createdAt,`${roomId}房`,guestName,item.name,item.qty,user.displayName,item.periId,stockEventIds[i],key));
   }
 
+  statements.push(db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at)
+    SELECT 'syncVersion',?1,?2 WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?3)
+    ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`)
+    .bind(JSON.stringify(String(Date.now())),createdAt,key));
+
   try{
     await db.batch(statements);
     const committed=await db.prepare("SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1").bind(key).first();
