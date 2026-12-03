@@ -65,6 +65,8 @@ export async function onRequestPost(context) {
     pmsOfflineTotal: summary.offlineNet,
     onlineTotal: summary.onlineTotal,
     depositNet: summary.depositNet,
+    cafeRentTotal: summary.cafeRentTotal,
+    cafeDepositNet: summary.cafeDepositNet,
     depositHeldBalance: summary.depositHeldBalance,
     ledgerCount: summary.ledgers.length
   };
