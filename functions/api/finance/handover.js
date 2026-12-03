@@ -11,10 +11,13 @@ const fail = (error, status = 400, extra = {}) => jsonResp({ ok: false, error, .
 const sumMap = obj => money(Object.values(obj).reduce((s, n) => s + Number(n || 0), 0));
 
 async function getShiftSummary(db, shift) {
-  const [ledgerRows, cashRows, channelRows] = await Promise.all([
+  const [ledgerRows, cashRows, channelRows, depositBalanceRow] = await Promise.all([
     db.prepare("SELECT id,pay_mode,channel,fee,deposit FROM ledger_records WHERE biz_date=?1 AND shift=?2 AND locked=0 ORDER BY biz_time,id").bind(shift.business_date, shift.shift_name).all(),
-    db.prepare("SELECT channel,fee,deposit FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline'").bind(shift.business_date, shift.shift_name).all(),
-    db.prepare("SELECT name FROM payment_channels WHERE channel_type='offline' ORDER BY sort_order,name").all()
+    // 交班核对只统计本班实际收到的房费；押金收取/退还是代管款，不属于营业收款。
+    db.prepare("SELECT channel,fee FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline' AND fee<>0").bind(shift.business_date, shift.shift_name).all(),
+    db.prepare("SELECT name FROM payment_channels WHERE channel_type='offline' ORDER BY sort_order,name").all(),
+    // 押金留存余额按所有在住客人的当前押金计算，跨班自然承接，不重复记为收入。
+    db.prepare("SELECT COALESCE(SUM(CASE WHEN json_valid(stay_json) THEN CAST(json_extract(stay_json,'$.deposit') AS REAL) ELSE 0 END),0) AS total FROM rooms WHERE status='occupied' AND stay_json IS NOT NULL").first()
   ]);
   const ledgers = ledgerRows.results || [];
   const cashLedgers = cashRows.results || [];
@@ -22,12 +25,13 @@ async function getShiftSummary(db, shift) {
   (channelRows.results || []).forEach(x => { pmsByChannel[x.name] = 0; });
   cashLedgers.forEach(x => {
     const channel = String(x.channel || '未指定');
-    pmsByChannel[channel] = money((pmsByChannel[channel] || 0) + Number(x.fee || 0) + Number(x.deposit || 0));
+    pmsByChannel[channel] = money((pmsByChannel[channel] || 0) + Number(x.fee || 0));
   });
   const onlineTotal = money(ledgers.filter(x => x.pay_mode === 'online').reduce((s, x) => s + Number(x.fee || 0), 0));
   const depositNet = money(ledgers.reduce((s, x) => s + Number(x.deposit || 0), 0));
+  const depositHeldBalance = money(Number(depositBalanceRow?.total || 0));
   const offlineNet = sumMap(pmsByChannel);
-  return { ledgers, pmsByChannel, offlineNet, onlineTotal, depositNet };
+  return { ledgers, pmsByChannel, offlineNet, onlineTotal, depositNet, depositHeldBalance };
 }
 
 export async function onRequestPost(context) {
@@ -45,6 +49,7 @@ export async function onRequestPost(context) {
     pmsOfflineTotal: summary.offlineNet,
     onlineTotal: summary.onlineTotal,
     depositNet: summary.depositNet,
+    depositHeldBalance: summary.depositHeldBalance,
     ledgerCount: summary.ledgers.length
   };
   const action = String(body?.action || 'preview');
@@ -105,7 +110,7 @@ export async function onRequestPost(context) {
   const result = {
     nextShiftName: nextShift, nextCashier, businessDate: nextBusinessDate,
     lockedLedgerIds: ids,
-    summary: { offlineNet: summary.offlineNet, onlineTotal: summary.onlineTotal, depositNet: summary.depositNet, ledgerCount: ids.length,
+    summary: { offlineNet: summary.offlineNet, onlineTotal: summary.onlineTotal, depositNet: summary.depositNet, depositHeldBalance: summary.depositHeldBalance, ledgerCount: ids.length,
       actualOfflineTotal: actualTotal, overage, shortage, variance, channelMismatch, pmsByChannel: summary.pmsByChannel, actualByChannel },
     version: syncVersion
   };
