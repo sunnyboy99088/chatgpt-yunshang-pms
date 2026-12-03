@@ -68,10 +68,10 @@ export async function onRequestPost(context) {
       .bind(marker, roomId, room.stay_json)
   ];
   if (ledger) {
-    statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked)
-      SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkout_refund',?10,0,0,?11,?12,'auto_exempt',0
+    statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone)
+      SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkout_refund',?10,0,0,?11,?12,'auto_exempt',0,?15
       WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?13 AND status='cleaning' AND updated_at=?14 AND stay_json IS NULL)`)
-      .bind(ledgerId, shift.business_date, now.time, shift.shift_name, roomId, String(stay.guestName), String(stay.idCard || ""), ledger.payMode, ledger.channel, ledger.desc, -deposit, user.displayName, roomId, marker));
+      .bind(ledgerId, shift.business_date, now.time, shift.shift_name, roomId, String(stay.guestName), String(stay.idCard || ""), ledger.payMode, ledger.channel, ledger.desc, -deposit, user.displayName, roomId, marker, String(stay.phone || "")));
     statements.push(db.prepare(`INSERT INTO finance_audit_events(event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
       SELECT ?1,?2,'checkout_deposit_refund',0,?3,?4,?5,?6,?7,?8,?9,?10
       WHERE EXISTS(SELECT 1 FROM ledger_records WHERE id=?2)`)
