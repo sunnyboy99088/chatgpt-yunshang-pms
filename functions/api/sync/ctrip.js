@@ -23,13 +23,13 @@ function nowBeijing() {
 }
 function dateOnly(v) {
   if (v == null || v === "") return "";
-  if (typeof v === "number" || /^\\d{10,13}$/.test(String(v))) {
+  if (typeof v === "number" || /^\d{10,13}$/.test(String(v))) {
     const n = Number(v); const d = new Date(n < 1e12 ? n * 1000 : n);
     if (!Number.isFinite(d.getTime())) return "";
     return new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit" }).format(d);
   }
   const s = String(v).trim();
-  const m = s.match(/(\\d{4})[-/.年](\\d{1,2})[-/.月](\\d{1,2})/);
+  const m = s.match(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
   return m ? `${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}` : "";
 }
 function nights(arrival, departure, fallback) {
@@ -48,7 +48,22 @@ function normalize(raw, now) {
   const arrival = dateOnly(raw?.arrival ?? raw?.checkInDate);
   const departure = dateOnly(raw?.departure ?? raw?.checkOutDate);
   const quantity = Math.min(100, Math.max(1, parseInt(raw?.quantity ?? raw?.roomQuantity ?? 1,10) || 1));
-  const cost = Number(raw?.totalCostPrice ?? raw?.bottomPrice ?? raw?.bottom_price ?? 0);
+  const dailyCost = Array.isArray(raw?.orderRoomPrices)
+    ? raw.orderRoomPrices.reduce((sum, item) => {
+        const value = Number(item?.costPrice);
+        const rooms = Math.max(1, parseInt(item?.quantity ?? 1, 10) || 1);
+        return sum + (Number.isFinite(value) && value > 0 ? value * rooms : 0);
+      }, 0)
+    : 0;
+  const cost = Number(
+    raw?.totalCostPrice ??
+    raw?.totalCost ??
+    raw?.preTaxCost ??
+    raw?.orderRateInfo?.costRateInfo?.finalTotal ??
+    raw?.bottomPrice ??
+    raw?.bottom_price ??
+    (dailyCost > 0 ? dailyCost : 0)
+  );
   return {
     order_no: orderNo, platform: "携程", status: canceled ? 1 : 0,
     guest_name: String(raw?.clientName ?? raw?.guestName ?? raw?.guest_name ?? "").trim(),
