@@ -71,7 +71,20 @@ export async function onRequestPost(context){
  if(!ledgerId||!/^\d{4}-\d{2}-\d{2}$/.test(targetBizDate)||!['白班','夜班'].includes(targetShift)||!/^\d{4}-\d{2}-\d{2}$/.test(receiptBizDate)||!['白班','夜班'].includes(receiptShift)||reason.length<4||reason.length>300||! /^[A-Za-z0-9_-]{12,100}$/.test(key))return fail('请完整填写目标业务班次、实际收款班次、调整原因及有效请求编号');
  const db=context.env.DB;
  const prior=await db.prepare('SELECT operation_type,result_json FROM finance_business_operations WHERE idempotency_key=?1').bind(key).first();
- if(prior){if(prior.operation_type!=='shift_attribution')return fail("幂等请求编号已被其他业务使用，请刷新后重试",409);let x={};try{x=JSON.parse(prior.result_json||'{}')}catch{}return jsonResp({ok:true,replay:true,...x})}
+ if(prior){
+  if(prior.operation_type!=='shift_attribution')return fail("幂等请求编号已被其他业务使用，请刷新后重试",409);
+  let x={};try{x=JSON.parse(prior.result_json||'{}')}catch{}
+  // 若上次流水调整已提交、快照批次因临时故障未完成，使用同一幂等编号重试时补齐全部相关快照。
+  const replayShifts=new Set();
+  if(x.old?.bizDate&&x.old?.shift)replayShifts.add(`${x.old.bizDate}|${x.old.shift}`);
+  if(x.old?.receiptBizDate&&x.old?.receiptShift)replayShifts.add(`${x.old.receiptBizDate}|${x.old.receiptShift}`);
+  if(x.target?.bizDate&&x.target?.shift)replayShifts.add(`${x.target.bizDate}|${x.target.shift}`);
+  if(x.receipt?.bizDate&&x.receipt?.shift)replayShifts.add(`${x.receipt.bizDate}|${x.receipt.shift}`);
+  const retryStatements=[];
+  for(const entry of replayShifts){const [d,sh]=entry.split('|');retryStatements.push(...await buildClosedShiftRecalcStatements(db,d,sh));}
+  if(retryStatements.length)await db.batch(retryStatements);
+  return jsonResp({ok:true,replay:true,...x,recalculatedHandoverCount:retryStatements.length});
+ }
  const [ledger,targets]=await Promise.all([
   db.prepare('SELECT * FROM ledger_records WHERE id=?1').bind(ledgerId).first(),
   listTargets(db,user)
