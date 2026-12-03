@@ -2,7 +2,7 @@ import { jsonResp, getAuthenticatedUser } from "../../_auth.js";
 import { getActiveShift } from "../../_shift.js";
 const fail=(error,status=400)=>jsonResp({ok:false,error},status);
 const txt=(v,n=300)=>String(v??"").trim().slice(0,n), num=v=>Math.trunc(Number(v));
-function nowCN(){const p=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const x=Object.fromEntries(p.map(a=>[a.type,a.value]));return {date:`${x.year}-${x.month}-${x.day}`,time:`${x.hour}:${x.minute}:${x.second}`};}
+function rentalShift(rentTime){const [date,time="00:00:00"]=String(rentTime||"").split(" ");const hour=Number(time.slice(0,2));if(hour>=21)return {date,shift:"夜班"};if(hour<9){const d=new Date(date+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-1);return {date:d.toISOString().slice(0,10),shift:"夜班"};}return {date,shift:"白班"};}\nfunction nowCN(){const p=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const x=Object.fromEntries(p.map(a=>[a.type,a.value]));return {date:`${x.year}-${x.month}-${x.day}`,time:`${x.hour}:${x.minute}:${x.second}`};}
 export async function onRequestPost(c){
  const u=await getAuthenticatedUser(c);if(!u)return fail("未登录或登录已过期",401);
  let b;try{b=await c.request.json();}catch{return fail("请求格式错误");}
@@ -78,6 +78,7 @@ export async function onRequestPost(c){
       SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13
       WHERE EXISTS(SELECT 1 FROM peripherals WHERE id=?6 AND available=?14)`)
       .bind(rentalId,guest,card,phone,machine,id,p.name,qty,Math.round(rent*100)/100,Math.round(deposit*100)/100,channel,at,u.displayName,expectedAvailable),
+    db.prepare("INSERT INTO cafe_rental_finance_events(event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id) VALUES(?1,?2,'rental_posted',?3,?4,?5,?6,?7,?8,'')").bind(`cafe-rental:${rentalId}:posted`,rentalId,Math.round(rent*100)/100,Math.round(deposit*100)/100,channel,shift.business_date,shift.shift_name,at),
     log(p.name,"借出",qty,p.total,"网吧",`${machine}机`,guest,rent),
     db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json)
       SELECT ?1,CASE WHEN EXISTS(SELECT 1 FROM peripherals WHERE id=?2 AND available=?3)
@@ -111,6 +112,18 @@ export async function onRequestPost(c){
    else{
     statements.push(db.prepare("UPDATE peripherals SET damaged=damaged+?1 WHERE id=?2").bind(n,cf.peri_id));
     statements.push(db.prepare("INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,source_label,guest_name,fault,status,created_time,operator) SELECT ?1,'damage',?2,?3,?4,?5,?6,?7,'pending',?8,?9 WHERE "+(full?"NOT EXISTS(SELECT 1 FROM cafe_rentals WHERE id=?10)":"EXISTS(SELECT 1 FROM cafe_rentals WHERE id=?10 AND qty=?11)")).bind(...(full?[incidentId,cf.peri_id,cf.peri_name,n,"网吧 "+cf.machine_no+"机",cf.guest_name,fault,at,u.displayName,rid]:[incidentId,cf.peri_id,cf.peri_name,n,"网吧 "+cf.machine_no+"机",cf.guest_name,fault,at,u.displayName,rid,num(cf.qty)-n])));
+   }
+   const rentalPosted=await db.prepare("SELECT event_id FROM cafe_rental_finance_events WHERE rental_id=?1 AND event_kind IN ('rental_posted','legacy_rental_posted') LIMIT 1").bind(rid).first();
+   if(!rentalPosted){
+    const originalShift=rentalShift(cf.rent_time);
+    statements.push(db.prepare(`INSERT INTO cafe_rental_finance_events(event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id)
+      SELECT ?1,?2,'legacy_rental_posted',?3,?4,?5,?6,?7,?8,
+        COALESCE((SELECT handover_id FROM shift_handover_records WHERE biz_date=?6 AND shift_name=?7 AND created_at>=?9 ORDER BY created_at DESC LIMIT 1),'')`)
+      .bind(`cafe-rental:${rid}:legacy-posted`,rid,Number(cf.rent_fee||0),Number(cf.deposit||0),cf.channel,originalShift.date,originalShift.shift,cf.rent_time));
+   }
+   if(full&&action==="cafe_return"&&Number(cf.deposit||0)>0){
+    statements.push(db.prepare("INSERT INTO cafe_rental_finance_events(event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id) VALUES(?1,?2,'deposit_refunded',0,?3,?4,?5,?6,?7,'')")
+      .bind(`cafe-rental:${rid}:deposit-refund`,rid,-Number(cf.deposit),cf.channel,shift.business_date,shift.shift_name,at));
    }
    statements.push(log(cf.peri_name,action==="cafe_return"?"归还":"损坏报损："+fault,n,num(pp.total),"网吧",cf.machine_no+"机",cf.guest_name,0,cf.peri_id));
    const gate=action==="cafe_damage"
