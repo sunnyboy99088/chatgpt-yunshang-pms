@@ -248,13 +248,36 @@ export async function onRequestPost(c){
    await db.batch([db.prepare("UPDATE peripherals SET name=?1,category=?2,rent_fee=?3,img_data=?4,updated_at=?5 WHERE id=?6").bind(name,category,rent,img,at,id),log(name,`修改外设资料（${p.name} → ${name}）`,0,p.total),audit(action,name,0,{oldName:p.name,category,rentFee:rent})]);return jsonResp({ok:true,peripheral:{id,name,category,imgUrl:img,rentFee:rent,total:p.total,available:p.available,active:Boolean(p.active)}});
   }
   if(action==="delete_peripheral"){
-   if(!manager)return fail("仅主管及超级管理员可删除外设",403);if(!p)return fail("外设不存在",404);if(p.active||num(p.total)!==0||num(p.available)!==0)return fail("必须先下架并将库存清零才能删除",409);
-   const used=await db.prepare("SELECT (SELECT COUNT(*) FROM peripheral_incidents WHERE peri_id=?1)+(SELECT COUNT(*) FROM cafe_rentals WHERE peri_id=?1)+(SELECT COUNT(*) FROM rooms WHERE stay_json LIKE ?2) AS n").bind(id,`%${id}%`).first();if(num(used?.n)>0)return fail("该外设仍有关联历史或业务记录，不能删除",409);
-   await db.batch([log(p.name,"删除外设（已下架且库存为0）",0,0),audit(action,p.name,0,{deleted:true}),db.prepare("DELETE FROM peripherals WHERE id=?1 AND active=0 AND total=0").bind(id)]);return jsonResp({ok:true,deleted:true});
+   if(!manager)return fail("仅主管及超级管理员可删除外设",403);
+   if(!p)return fail("外设不存在",404);
+   if(p.active||num(p.total)!==0||num(p.available)!==0||num(p.repair)!==0||num(p.damaged)!==0)return fail("必须先下架并将库存清零才能删除",409);
+   const used=await db.prepare("SELECT (SELECT COUNT(*) FROM peripheral_incidents WHERE peri_id=?1)+(SELECT COUNT(*) FROM cafe_rentals WHERE peri_id=?1)+(SELECT COUNT(*) FROM rooms WHERE stay_json LIKE ?2) AS n").bind(id,"%"+id+"%").first();
+   if(num(used?.n)>0)return fail("该外设仍有关联历史或业务记录，不能删除",409);
+   try{
+    await db.batch([
+     log(p.name,"删除外设（已下架且库存为0）",0,0),
+     db.prepare("DELETE FROM peripherals WHERE id=?1 AND active=0 AND total=0 AND available=0 AND repair=0 AND damaged=0").bind(id),
+     db.prepare("INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json) SELECT ?1,CASE WHEN NOT EXISTS(SELECT 1 FROM peripherals WHERE id=?2) THEN ?3 ELSE NULL END,?4,0,?5,?6,?7,?8,?9,?10,?11").bind(eventId,id,action,p.name,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify({deleted:true}))
+    ]);
+    const saved=await db.prepare("SELECT event_id FROM inventory_audit_events WHERE event_id=?1").bind(eventId).first();
+    if(!saved)return fail("外设状态已变化，删除未完成，请刷新后重试",409);
+    return jsonResp({ok:true,deleted:true});
+   }catch(err){console.error("删除外设事务失败",err);return fail("删除未完成，外设与流水均已回滚，请刷新后重试",409);}
   }
   if(action==="shelf"){
    if(!manager)return fail("仅主管及超级管理员可执行外设上下架",403);
-   if(!p)return fail("外设不存在",404);const active=b.active?1:0;await db.prepare("UPDATE peripherals SET active=?1,updated_at=?2 WHERE id=?3").bind(active,at,id).run();await db.batch([log(p.name,active?"重新上架":"下架外设",0,p.total),audit(action,p.name,0,{active})]);return jsonResp({ok:true,active:Boolean(active)});
+   if(!p)return fail("外设不存在",404);
+   const active=b.active?1:0;
+   try{
+    await db.batch([
+     db.prepare("UPDATE peripherals SET active=?1,updated_at=?2 WHERE id=?3 AND active<>?1").bind(active,at,id),
+     log(p.name,active?"重新上架":"下架外设",0,p.total),
+     db.prepare("INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json) SELECT ?1,CASE WHEN EXISTS(SELECT 1 FROM peripherals WHERE id=?2 AND active=?3) THEN ?4 ELSE NULL END,?5,0,?6,?7,?8,?9,?10,?11,?12").bind(eventId,id,active,action,p.name,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify({active:Boolean(active)}))
+    ]);
+    const saved=await db.prepare("SELECT event_id FROM inventory_audit_events WHERE event_id=?1").bind(eventId).first();
+    if(!saved)return fail("外设状态已变化，上下架未完成，请刷新后重试",409);
+    return jsonResp({ok:true,active:Boolean(active)});
+   }catch(err){console.error("外设上下架事务失败",err);return fail("上下架未完成，外设状态和流水均已回滚，请刷新后重试",409);}
   }
   return fail("暂不支持该外设操作");
  }catch(e){console.error("外设服务端操作失败",e);return fail("外设操作未完成，请刷新数据确认后重试",500);}
