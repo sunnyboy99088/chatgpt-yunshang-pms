@@ -7,7 +7,10 @@ export async function onRequestPost(context) {
   }
 
   try {
-    await ensureSeedUsers(db);
+    const initialized = await ensureSeedUsers(db, context.env);
+    if (!initialized) {
+      return jsonResp({ ok: false, error: "尚未初始化超级管理员账号。请先在 Cloudflare Pages 生产环境添加 Secret：PMS_INITIAL_ADMIN_PASSWORD（至少12位），再重新登录。" }, 503);
+    }
     const body = await context.request.json();
     const username = (body && body.username ? String(body.username) : "").trim().slice(0, 80);
     const password = body && body.password ? String(body.password) : "";
