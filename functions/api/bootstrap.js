@@ -146,13 +146,15 @@ export async function onRequestGet(context) {
       }
     });
 
-    const peripheralByName = new Map((perisRes.results || []).map(p => [String(p.name || ''), p]));
+    const peripheralById = new Map((perisRes.results || []).map(p => [String(p.id || ''), p]));
     const peripheralBorrowLogs = [];
     const peripheralStockLogs = [];
     (logsRes.results || []).forEach(lg => {
-      const livePeri = peripheralByName.get(String(lg.peri_name || ''));
-      const periId = livePeri?.id || lg.peri_id || '';
-      const periImage = livePeri?.img_data || lg.peri_img_snapshot || '';
+      // 操作流水以稳定的外设 ID 为准；只有历史流水缺少 ID 时才回退名称匹配。
+      const livePeri = peripheralById.get(String(lg.peri_id || ''));
+      const legacyPeri = !livePeri ? (perisRes.results || []).find(p => String(p.name || '') === String(lg.peri_name || '')) : null;
+      const periId = livePeri?.id || lg.peri_id || legacyPeri?.id || '';
+      const periImage = livePeri?.img_data || legacyPeri?.img_data || lg.peri_img_snapshot || '';
       if (lg.log_type === "borrow") {
         peripheralBorrowLogs.push({
           id: lg.id,
