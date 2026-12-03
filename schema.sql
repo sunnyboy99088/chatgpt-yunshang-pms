@@ -296,6 +296,7 @@ CREATE INDEX idx_ledger_adjustments_ledger ON ledger_attribution_adjustments(led
 CREATE INDEX idx_ledger_date_time ON ledger_records(biz_date DESC, biz_time DESC);
 CREATE INDEX idx_ledger_receipt_shift ON ledger_records(receipt_biz_date, receipt_shift, pay_mode);
 CREATE INDEX idx_ledger_room ON ledger_records(room_id, biz_date DESC);
+CREATE INDEX idx_ledger_guest_lookup ON ledger_records(guest_name, id_card, phone);
 CREATE INDEX idx_peripheral_logs_peri ON peripheral_logs(peri_id, log_time DESC);
 CREATE INDEX idx_peripheral_logs_time ON peripheral_logs(log_time DESC);
 CREATE INDEX idx_rooms_status_roomno ON rooms(status, room_no);
@@ -328,7 +329,7 @@ CREATE TRIGGER trg_ledger_attribution_adjustments_no_update BEFORE UPDATE ON led
 
 CREATE TRIGGER trg_ledger_attribution_authorized_update BEFORE UPDATE OF biz_date, shift ON ledger_records WHEN NOT EXISTS (SELECT 1 FROM ledger_attribution_authorizations a WHERE a.ledger_id=OLD.id AND a.authorization_token=NEW.admin_adjustment_token) BEGIN SELECT RAISE(ABORT, 'ledger attribution changes require super-admin authorization'); END;
 
-CREATE TRIGGER trg_ledger_immutable_update BEFORE UPDATE OF biz_time,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier ON ledger_records BEGIN SELECT RAISE(ABORT, 'ledger business facts are immutable'); END;
+CREATE TRIGGER trg_ledger_immutable_update BEFORE UPDATE OF biz_time,room_id,guest_name,id_card,phone,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier ON ledger_records BEGIN SELECT RAISE(ABORT, 'ledger business facts are immutable'); END;
 
 CREATE TRIGGER trg_ledger_no_delete BEFORE DELETE ON ledger_records BEGIN SELECT RAISE(ABORT, 'ledger records are append-only'); END;
 
