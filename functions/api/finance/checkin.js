@@ -75,7 +75,9 @@ export async function onRequestPost(context) {
     const orderNo = String(body?.orderNo || "").trim();
     if (!orderNo) return fail("线上入住必须提供订单号");
     order = await db.prepare("SELECT * FROM online_orders WHERE order_no=?1").bind(orderNo).first();
-    if (!order || Number(order.used) !== 0 || Number(order.status) !== 0) return fail("线上订单不存在、已取消或已经核销", 409);
+    const platformStatus = String(order?.platform_status || ({0:"accepted",1:"cancelled",2:"checked_in",3:"new",4:"unknown"})[Number(order?.status)] || "unknown");
+    if (!order || !["accepted","checked_in"].includes(platformStatus)) return fail("该OTA订单尚未接单、已取消/退款或平台状态未知，暂不能办理入住", 409);
+    if (Math.max(0,Number(order.redeemed_rooms)||0) >= Math.max(1,Number(order.booked_rooms)||1)) return fail("该订单预订房间已全部在PMS登记入住",409);
     if (String(order.reserved_room || "") && String(order.reserved_room) !== roomId) return fail("该线上订单已预订到其他房间，不能在当前房间办理入住", 409);
     if (String(order.platform) !== channel) return fail("订单平台与收款渠道不一致", 409);
     finalDays = Math.max(1, Math.min(30, Number(order.days) || 1));
@@ -128,32 +130,43 @@ export async function onRequestPost(context) {
   // 因此每项后续写入均由房态标记、订单核销状态及库存审计记录数量共同门控。
   const roomMarker=`checkin:${key}`;
   const orderRoom=roomId;
-  const orderRedeemedBefore=order ? Math.max(0,Number(order.redeemed_rooms)||0) : 0;
   const roomGate="EXISTS(SELECT 1 FROM rooms WHERE room_no=? AND status='occupied' AND stay_json=? AND updated_at=?)";
   const roomGateValues=[roomId,JSON.stringify(stay),roomMarker];
   const orderGate=order
-    ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=? AND redeemed_rooms=? AND instr('/'||replace(used_room,' ','')||'/', '/'||?||'/')>0)"
+    ? " AND EXISTS(SELECT 1 FROM online_order_rooms WHERE order_no=? AND checkin_operation_id=? AND room_no=?)"
     : "";
-  const orderGateValues=order?[order.order_no,orderRedeemedBefore+1,orderRoom]:[];
+  const orderGateValues=order?[order.order_no,key,orderRoom]:[];
   const statements=[
     db.prepare(`UPDATE rooms SET status='occupied',stay_json=?1,today_day_price=default_day_price,
       today_hour_price=default_hour_price,max_check_in_days=1,updated_at=?2
-      WHERE room_no=?3 AND status=?4 AND ${order ? "EXISTS(SELECT 1 FROM online_orders WHERE order_no=?5 AND used=0 AND status=0 AND (reserved_room='' OR reserved_room=?3))" : "1=1"}`)
+      WHERE room_no=?3 AND status=?4 AND ${order ? "EXISTS(SELECT 1 FROM online_orders WHERE order_no=?5 AND platform_status IN ('accepted','checked_in') AND redeemed_rooms<booked_rooms AND (reserved_room='' OR reserved_room=?3) AND EXISTS(SELECT 1 FROM online_order_rooms WHERE order_no=?5 AND checkin_status='pending'))" : "1=1"}`)
       .bind(...(order
         ? [JSON.stringify(stay),roomMarker,roomId,isReserved?"reserved":"free",order.order_no]
         : [JSON.stringify(stay),roomMarker,roomId,isReserved?"reserved":"free"]))
   ];
 
   if(order){
-    statements.push(db.prepare(`UPDATE online_orders SET
-        redeemed_rooms=redeemed_rooms+1,
-        used=CASE WHEN redeemed_rooms+1>=booked_rooms THEN 1 ELSE 0 END,
-        used_room=CASE WHEN trim(used_room)='' THEN ?1 ELSE used_room||'/'||?1 END
-      WHERE order_no=?2 AND used=0 AND status=0 AND redeemed_rooms=?3 AND redeemed_rooms<booked_rooms
-        AND (reserved_room='' OR reserved_room=?1)
-        AND instr('/'||replace(used_room,' ','')||'/', '/'||?1||'/')=0
-        AND ${roomGate}`)
-      .bind(orderRoom,order.order_no,orderRedeemedBefore,...roomGateValues));
+    statements.push(
+      db.prepare(`UPDATE online_order_rooms
+        SET checkin_status='checked_in', room_no=?1, checkin_time=?2,
+            checkin_operation_id=?3, updated_at=?2
+        WHERE id=(SELECT id FROM online_order_rooms WHERE order_no=?4 AND checkin_status='pending' ORDER BY slot_no LIMIT 1)
+          AND EXISTS(${roomGate})`)
+        .bind(orderRoom,createdAt,key,order.order_no,...roomGateValues),
+      db.prepare(`INSERT INTO online_order_room_history(
+          id,order_no,order_room_id,event_type,old_room_no,new_room_no,event_time,operator_id,operator_name,operation_id,note
+        )
+        SELECT ?1,?2,id,'checkin','',room_no,?3,?4,?5,?6,'PMS办理入住'
+        FROM online_order_rooms WHERE order_no=?2 AND checkin_operation_id=?6 AND room_no=?7`)
+        .bind(`ota-room-checkin:${key}`,order.order_no,createdAt,user.id,user.displayName,key,orderRoom),
+      db.prepare(`UPDATE online_orders SET
+          redeemed_rooms=(SELECT COUNT(*) FROM online_order_rooms WHERE order_no=?1 AND checkin_status IN ('checked_in','checked_out')),
+          used=CASE WHEN (SELECT COUNT(*) FROM online_order_rooms WHERE order_no=?1 AND checkin_status IN ('checked_in','checked_out'))>=booked_rooms THEN 1 ELSE 0 END,
+          used_room=CASE WHEN trim(used_room)='' THEN ?2 ELSE used_room||'/'||?2 END,
+          updated_at=?3
+        WHERE order_no=?1 AND EXISTS(SELECT 1 FROM online_order_rooms WHERE order_no=?1 AND checkin_operation_id=?4)`)
+        .bind(order.order_no,orderRoom,createdAt,key)
+    );
   }
 
   for(const item of rentedPeripherals){
@@ -171,7 +184,7 @@ export async function onRequestPost(context) {
   const stockParamStart=order?16:13;
   const stockIdPlaceholders=stockEventIds.map((_,i)=>`?${stockParamStart+i}`).join(",")||"SELECT NULL WHERE 0";
   const commitGate=`EXISTS(SELECT 1 FROM rooms WHERE room_no=?10 AND status='occupied' AND stay_json=?11 AND updated_at=?12)`
-    + (order ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?13 AND redeemed_rooms=?14 AND instr('/'||replace(used_room,' ','')||'/', '/'||?15||'/')>0)" : "")
+    + (order ? " AND EXISTS(SELECT 1 FROM online_order_rooms WHERE order_no=?13 AND checkin_operation_id=?14 AND room_no=?15)" : "")
     + ` AND (SELECT COUNT(*) FROM inventory_audit_events WHERE event_id IN (${stockIdPlaceholders}))=?${stockParamStart+stockEventIds.length}`;
   const commitGateValues=[...roomGateValues,...orderGateValues,...stockEventIds,rentedPeripherals.length];
 
