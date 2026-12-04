@@ -210,7 +210,7 @@ export async function onRequestPost({ request, env }) {
 
     const key = request.headers.get("X-Meituan-Sync-Key") || "";
     const expected = env?.MEITUAN_SYNC_KEY || "";
-    if (!expected || key !== expected) {
+    if (!expected || key.length < 6 || key !== expected) {
       return jsonResponse({ ok: false, error: "密钥校验失败 (401)" }, 401, corsHeaders);
     }
 
