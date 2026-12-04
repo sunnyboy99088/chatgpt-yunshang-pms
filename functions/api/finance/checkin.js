@@ -125,7 +125,7 @@ export async function onRequestPost(context) {
     roomId, guestName, idCard, payMode: mode, channel, otaPlatform: order?.platform || "", otaOrderNo: order?.order_no || "", otaRoomUnitId: orderRoomUnit?.id || "", bizType: "checkin",
     desc: (stayType === "hour" ? `钟点房 ${hours}小时 (${checkoutTime.slice(11)})` : `全日房 ${finalDays}天`) + (prepaidFee || prepaidDeposit ? `（预订转入住·已抵扣预收房费¥${prepaidFee}/押金¥${prepaidDeposit}）` : ""),
     stdFee: money(Math.max(0, stdFee - prepaidFee)), fee: amountDue, deposit: depositDue, cashier: user.displayName,
-    auditStatus: mode === "online" ? "auto_exempt" : "pending", locked: false
+    auditStatus: "pending", locked: false
   };
   const result = { ledgerId, roomId, businessDate: shift.business_date, shift: shift.shift_name, fee: ledger.fee, grossFee, deposit: ledger.deposit, prepaidFee, prepaidDeposit };
   // 入住全流程使用单个 D1 原子 batch。条件 UPDATE 未命中不会自动抛错，
