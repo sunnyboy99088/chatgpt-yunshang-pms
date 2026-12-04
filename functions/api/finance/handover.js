@@ -127,13 +127,12 @@ export async function onRequestPost(context) {
   }
 
   const cashier = user.displayName;
-  // 交接班只交接收银责任，不改变固定营业班次。
-  // 白班/夜班及营业日期始终由 _shift.js 按北京时间 09:00、21:00 自动决定。
-  const nextShift = shift.shift_name;
-  const nextBusinessDate = shift.business_date;
+  // 只有本次人工确认交班才切换班次；时间到09:00/21:00本身不会自动交班。
+  const nextShift = shift.shift_name === "白班" ? "夜班" : "白班";
+  const now = hotelNow();
+  const nextBusinessDate = now.date;
   let nextCashier = cashier;
   if (cashier === '张悦') nextCashier = '林娜'; else if (cashier === '林娜') nextCashier = '张悦';
-  const now = hotelNow();
   const at = `${now.date} ${now.time}`;
   const ids = summary.ledgers.map(x => String(x.id));
   const idsJson = JSON.stringify(ids);
@@ -168,7 +167,7 @@ export async function onRequestPost(context) {
       SELECT ?1,?2,'legacy_rental_posted',?3,?4,?5,?6,?7,?8,?9
       WHERE NOT EXISTS(SELECT 1 FROM cafe_rental_finance_events WHERE rental_id=?2 AND event_kind IN ('rental_posted','legacy_rental_posted'))`)
       .bind(`cafe-rental:${x.id}:legacy-posted`, x.id, x.rentFee, x.deposit, x.channel, shift.business_date, shift.shift_name, at, handoverId)),
-    // 只更新当前收银员；严禁在交班接口里改写 pms_active_shift。
+    // 先保存交班后的收银员，再由本次人工交班明确切换营业班次。
     db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at)
       SELECT 'currentCashier',?1,?2
       WHERE EXISTS(SELECT 1 FROM pms_active_shift WHERE id=1 AND shift_name=?3 AND business_date=?4)
@@ -179,6 +178,10 @@ export async function onRequestPost(context) {
       SELECT ?1,?2,'handover_completed',?3,0,?4,?5,?6,?7,?8,?9,?10
       WHERE EXISTS(SELECT 1 FROM shift_handover_records WHERE handover_id=?11)`)
       .bind(`handover:${operationId}`, operationRef, variance, shift.business_date, shift.shift_name, user.id, cashier, user.role, at, JSON.stringify(result.summary), handoverId),
+    db.prepare(`UPDATE pms_active_shift SET shift_name=?1,business_date=?2,opened_by=?3,opened_by_name=?4,opened_at=?5
+      WHERE id=1 AND shift_name=?6 AND business_date=?7
+      AND EXISTS(SELECT 1 FROM shift_handover_records WHERE handover_id=?8)`)
+      .bind(nextShift, nextBusinessDate, user.id, cashier, at, shift.shift_name, shift.business_date, handoverId),
     db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2)
       ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at`)
       .bind(JSON.stringify(syncVersion), at)
@@ -189,7 +192,7 @@ export async function onRequestPost(context) {
     const savedHandover = await db.prepare("SELECT handover_id FROM shift_handover_records WHERE handover_id=?1").bind(handoverId).first();
     if (!committed || !savedHandover) return fail("交班期间数据发生变化，未完成交班，请刷新后重试", 409);
     const active = await db.prepare("SELECT shift_name,business_date FROM pms_active_shift WHERE id=1").first();
-    if (!active || active.shift_name !== shift.shift_name || active.business_date !== shift.business_date) return fail("交班记录已写入，但自动营业班次状态发生变化，请立即刷新并核对", 409);
+    if (!active || active.shift_name !== nextShift || active.business_date !== nextBusinessDate) return fail("交班记录已写入，但人工班次切换未生效，请立即刷新并核对", 409);
     let saved = {}; try { saved = JSON.parse(committed.result_json || '{}'); } catch {}
     return jsonResp({ ok: true, ...saved });
   } catch (err) {
