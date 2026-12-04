@@ -931,6 +931,58 @@
     .form-grid { grid-template-columns: 1fr; }
     .peri-zoom-popover { width: 230px; }
   }
+ 
+  /* 顶部经营信息：营业日期/班次与实时钟表分组呈现 */
+  .topbar-right{gap:12px}
+  .topbar-context{display:flex;align-items:center;gap:9px;padding:5px 10px;background:linear-gradient(135deg,#F8FAFC,#F1F5F9);border:1px solid #E2E8F0;border-radius:12px}
+  .topbar-context-date{display:flex;flex-direction:column;gap:1px;min-width:105px}
+  .topbar-context-label{font-size:10px;line-height:1.3;color:#94A3B8;font-weight:600;letter-spacing:.06em}
+  .topbar-context-date strong{font-size:13px;color:#1E293B;font-weight:700;white-space:nowrap}
+  .topbar-shift-pill{display:inline-flex;align-items:center;justify-content:center;padding:5px 9px;border-radius:8px;background:#E0E7FF;color:#4338CA;font-size:12px;font-weight:700;white-space:nowrap}
+  .topbar-clock{display:flex;flex-direction:column;gap:1px;padding:3px 12px;border-left:1px solid #E2E8F0;min-width:104px}
+  .topbar-clock strong{font-variant-numeric:tabular-nums;font-size:17px;line-height:1.35;letter-spacing:.035em;color:#0F172A;font-weight:750}
+  .topbar-user{display:flex;align-items:center;gap:10px;padding-left:10px;border-left:1px solid #E2E8F0}
+  .topbar-user-info{display:flex;align-items:center;gap:7px}
+  .topbar-user-info>strong{font-size:12.5px;color:#0F172A;white-space:nowrap}
+  .topbar-action{height:34px;padding:0 11px;gap:7px;border:1px solid #DCE3EF;background:#fff;color:#475569;border-radius:9px;font-size:12px;font-weight:600;white-space:nowrap}
+  .topbar-action:hover{background:#EEF2FF;border-color:#C7D2FE;color:#4338CA}
+  .topbar-action svg{width:15px;height:15px;fill:currentColor}
+  .topbar-logout{height:34px;padding:0 12px;background:#FFF;border:1px solid #E2E8F0;color:#64748B;font-size:12px;border-radius:9px}
+  .topbar-logout:hover{background:#FEF2F2;border-color:#FECACA;color:#B91C1C}
+  /* 独立密码弹窗 */
+  .own-password-backdrop{position:fixed;inset:0;z-index:10060;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(15,23,42,.58);backdrop-filter:blur(7px);animation:ownPwdFade .18s ease-out}
+  .own-password-dialog{width:min(440px,100%);padding:27px 30px 25px;border:1px solid rgba(255,255,255,.75);border-radius:22px;background:linear-gradient(160deg,#fff 0%,#F8FAFF 100%);box-shadow:0 28px 90px rgba(15,23,42,.28);animation:ownPwdRise .22s ease-out}
+  .own-password-top{display:flex;align-items:center;justify-content:space-between}
+  .own-password-icon{width:48px;height:48px;display:grid;place-items:center;border-radius:15px;background:linear-gradient(145deg,#EEF2FF,#E0E7FF);color:#4F46E5}
+  .own-password-icon svg{width:25px;height:25px;fill:currentColor}
+  .own-password-close{width:32px;height:32px;border-radius:10px;background:#F1F5F9;color:#64748B;font-size:22px;font-weight:400}
+  .own-password-close:hover{background:#E2E8F0;color:#0F172A}
+  .own-password-heading{margin:19px 0 22px}
+  .own-password-eyebrow{font-size:10px;letter-spacing:.16em;color:#818CF8;font-weight:800}
+  .own-password-heading h2{margin:5px 0 5px;font-size:22px;letter-spacing:-.035em;color:#0F172A}
+  .own-password-heading p{margin:0;font-size:13px;color:#64748B}
+  .own-password-form{display:flex;flex-direction:column;gap:8px}
+  .own-password-form>label{margin-top:5px;font-size:12px;font-weight:700;color:#334155}
+  .own-password-input-wrap{display:flex;align-items:center;gap:8px;padding:0 10px 0 0;border:1px solid #D9E1EE;border-radius:11px;background:#fff;transition:border-color .15s,box-shadow .15s}
+  .own-password-input-wrap:focus-within{border-color:#818CF8;box-shadow:0 0 0 3px rgba(99,102,241,.12)}
+  .own-password-input-wrap input{border:0!important;box-shadow:none!important;background:transparent!important;height:46px!important;padding-left:13px!important;min-width:0}
+  .own-password-input-wrap button{flex:none;background:transparent;color:#6366F1;font-size:11px;font-weight:700;padding:5px}
+  .own-password-hint{display:flex;align-items:center;gap:7px;margin-top:5px;color:#94A3B8;font-size:11px}
+  .own-password-hint-dot{width:6px;height:6px;border-radius:50%;background:#10B981;box-shadow:0 0 0 3px #D1FAE5}
+  .own-password-error{min-height:0;color:#DC2626;font-size:12px;line-height:1.5}
+  .own-password-error:empty{display:none}
+  .own-password-footer{display:flex;justify-content:flex-end;gap:9px;margin-top:10px;padding-top:17px;border-top:1px solid #E8EDF5}
+  .own-password-cancel,.own-password-submit{height:40px;padding:0 17px;border-radius:10px;font-size:12px;font-weight:700}
+  .own-password-cancel{background:#F1F5F9;color:#475569}
+  .own-password-cancel:hover{background:#E2E8F0}
+  .own-password-submit{background:linear-gradient(135deg,#4F46E5,#6366F1);color:#fff;box-shadow:0 5px 12px rgba(79,70,229,.2)}
+  .own-password-submit:hover:not(:disabled){filter:brightness(1.04);transform:translateY(-1px)}
+  @keyframes ownPwdFade{from{opacity:0}to{opacity:1}}
+  @keyframes ownPwdRise{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+  @media(max-width:900px){.topbar-right{width:100%;justify-content:space-between}.topbar-context{order:0}.topbar-clock{order:1}.topbar-user{order:2}.topbar-logout{order:3}}
+  @media(max-width:620px){.topbar{padding:9px 12px}.topbar-right{gap:7px;justify-content:flex-start}.topbar-context{flex:1;min-width:0;padding:5px 7px;gap:6px}.topbar-context-date{min-width:0;flex:1}.topbar-context-date strong{font-size:11px}.topbar-shift-pill{font-size:11px;padding:5px 7px}.topbar-clock{min-width:80px;padding:2px 7px}.topbar-clock strong{font-size:14px}.topbar-user{padding-left:7px;gap:5px}.topbar-user-info{gap:4px}.topbar-user-info>strong{max-width:68px;overflow:hidden;text-overflow:ellipsis}.topbar-action{width:34px;padding:0;font-size:0;gap:0}.topbar-action svg{width:16px;height:16px}.topbar-logout{padding:0 9px}.own-password-dialog{padding:23px 20px 20px;border-radius:18px}}
+  @media(max-width:390px){.topbar-context{flex-basis:100%}.topbar-clock{margin-left:auto}.topbar-user{border-left:0;padding-left:0}}
+
 </style>
 </head>
 <body>
@@ -1057,13 +1109,28 @@
         </button>
       </div>
       <div class="topbar-right">
-        <span style="font-size:12px;color:#64748B;">当前时间：<strong id="realtime-clock" style="color:#0F172A;"></strong></span>
-        <span class="badge badge-free" id="topbarShiftBadge" style="font-size:12px;padding:6px 10px;white-space:nowrap;">正在读取班次…</span>
-        <div class="role-switch" style="padding:3px 10px;align-items:center;gap:6px;">
-          <span class="badge badge-occupied" id="topbarRoleBadge">收银员</span>
-          <strong style="font-size:12.5px;color:#0F172A;" id="topbarUserDisplay">未登录</strong><button class="btn-secondary btn-sm" onclick="changeOwnPassword()">修改密码</button>
+        <div class="topbar-context">
+          <div class="topbar-context-date">
+            <span class="topbar-context-label">营业日期</span>
+            <strong id="topbarBusinessDate">读取中</strong>
+          </div>
+          <span class="topbar-shift-pill" id="topbarShiftBadge" title="班次由程序按北京时间自动计算">读取班次…</span>
         </div>
-        <button class="btn-secondary btn-sm" onclick="logoutToLogin()">退出</button>
+        <div class="topbar-clock">
+          <span class="topbar-context-label">当前时间</span>
+          <strong id="realtime-clock">--:--:--</strong>
+        </div>
+        <div class="topbar-user">
+          <div class="topbar-user-info">
+            <span class="badge badge-occupied" id="topbarRoleBadge">收银员</span>
+            <strong id="topbarUserDisplay">未登录</strong>
+          </div>
+          <button class="topbar-action" onclick="changeOwnPassword()" title="修改当前账号密码">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a5 5 0 0 0-5 5v3H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2V8a5 5 0 0 0-5-5Zm-3 8V8a3 3 0 1 1 6 0v3H9Zm3 3a1.5 1.5 0 0 1 1 2.62V19h-2v-2.38A1.5 1.5 0 0 1 12 14Z"/></svg>
+            修改密码
+          </button>
+        </div>
+        <button class="topbar-logout" onclick="logoutToLogin()">退出</button>
       </div>
     </header>
 
@@ -2375,15 +2442,84 @@ function syncRoleUi() {
   });
 }
 
-async function changeOwnPassword() {
-  const pwd = prompt('请输入新密码（至少6位）');
-  if (pwd === null) return;
-  if (pwd.length < 6) { showToast('新密码至少需要6位', 'error'); return; }
-  const res = await fetch('/api/users', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'reset_password', id:state.currentUserId, newPassword:pwd}) });
-  const data = await res.json();
-  if (!res.ok || !data.ok) { showToast(data.error || '修改密码失败', 'error'); return; }
-  await fetch('/api/auth/logout', { method:'POST' });
-  state.isLoggedIn = false; location.reload();
+function closeOwnPasswordModal() {
+  const modal = document.getElementById('ownPasswordModal');
+  if (modal) modal.remove();
+  document.removeEventListener('keydown', ownPasswordEscapeHandler);
+}
+function ownPasswordEscapeHandler(event) {
+  if (event.key === 'Escape') closeOwnPasswordModal();
+}
+function toggleOwnPasswordVisibility(id, button) {
+  const input = document.getElementById(id);
+  if (!input) return;
+  input.type = input.type === 'password' ? 'text' : 'password';
+  button.textContent = input.type === 'password' ? '显示' : '隐藏';
+}
+function openOwnPasswordModal() {
+  if (document.getElementById('ownPasswordModal')) return;
+  const modal = document.createElement('div');
+  modal.id = 'ownPasswordModal';
+  modal.className = 'own-password-backdrop';
+  modal.innerHTML = `
+    <section class="own-password-dialog" role="dialog" aria-modal="true" aria-labelledby="ownPasswordTitle">
+      <div class="own-password-top">
+        <div class="own-password-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4.5 5v6.1c0 5 3.2 9.2 7.5 10.9 4.3-1.7 7.5-5.9 7.5-10.9V5L12 2Zm0 3.1 4.5 1.8v4.2c0 3.5-1.8 6.6-4.5 8.2-2.7-1.6-4.5-4.7-4.5-8.2V6.9L12 5.1Zm0 2.4a2.5 2.5 0 0 0-2.5 2.5v1h5v-1A2.5 2.5 0 0 0 12 7.5Zm-3 5v4h6v-4H9Z"/></svg></div>
+        <button class="own-password-close" type="button" aria-label="关闭" onclick="closeOwnPasswordModal()">×</button>
+      </div>
+      <div class="own-password-heading">
+        <div class="own-password-eyebrow">ACCOUNT SECURITY</div>
+        <h2 id="ownPasswordTitle">修改登录密码</h2>
+        <p>为账号设置一个安全、容易记住的新密码。</p>
+      </div>
+      <form id="ownPasswordForm" class="own-password-form">
+        <label for="ownNewPassword">新密码</label>
+        <div class="own-password-input-wrap">
+          <input id="ownNewPassword" type="password" autocomplete="new-password" minlength="6" maxlength="128" placeholder="请输入至少 6 位新密码" required>
+          <button type="button" onclick="toggleOwnPasswordVisibility('ownNewPassword',this)">显示</button>
+        </div>
+        <label for="ownConfirmPassword">确认新密码</label>
+        <div class="own-password-input-wrap">
+          <input id="ownConfirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="128" placeholder="请再次输入新密码" required>
+          <button type="button" onclick="toggleOwnPasswordVisibility('ownConfirmPassword',this)">显示</button>
+        </div>
+        <div class="own-password-hint"><span class="own-password-hint-dot"></span>密码长度至少 6 位，建议使用字母、数字组合。</div>
+        <div class="own-password-error" id="ownPasswordError" role="alert"></div>
+        <div class="own-password-footer">
+          <button class="own-password-cancel" type="button" onclick="closeOwnPasswordModal()">暂不修改</button>
+          <button class="own-password-submit" id="ownPasswordSubmit" type="submit">保存新密码</button>
+        </div>
+      </form>
+    </section>`;
+  document.body.appendChild(modal);
+  document.addEventListener('keydown', ownPasswordEscapeHandler);
+  modal.querySelector('#ownNewPassword').focus();
+  modal.querySelector('#ownPasswordForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const pwd = document.getElementById('ownNewPassword').value;
+    const confirmPwd = document.getElementById('ownConfirmPassword').value;
+    const error = document.getElementById('ownPasswordError');
+    const submit = document.getElementById('ownPasswordSubmit');
+    error.textContent = '';
+    if (pwd.length < 6) { error.textContent = '新密码至少需要 6 位。'; return; }
+    if (pwd !== confirmPwd) { error.textContent = '两次输入的密码不一致，请检查后重试。'; return; }
+    submit.disabled = true;
+    submit.textContent = '正在保存…';
+    try {
+      const res = await fetch('/api/users', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'reset_password', id:state.currentUserId, newPassword:pwd}) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || '修改密码失败');
+      closeOwnPasswordModal();
+      showToast('密码修改成功，请使用新密码重新登录。', 'success');
+      await fetch('/api/auth/logout', { method:'POST' });
+      state.isLoggedIn = false;
+      setTimeout(() => location.reload(), 700);
+    } catch (err) {
+      error.textContent = err.message || '修改密码失败，请稍后重试。';
+      submit.disabled = false;
+      submit.textContent = '保存新密码';
+    }
+  });
 }
 
 async function loadAndRenderDbUsers() {
@@ -6249,6 +6385,8 @@ async function loadTopbarShiftContext() {
     const sh = data.activeShift;
     if (!sh) {
       badge.textContent = data.scheduledShift || '自动排班';
+      const dateEl = document.getElementById('topbarBusinessDate');
+      if (dateEl) dateEl.textContent = '日期读取中';
       badge.title = '班次由程序按北京时间自动计算，无需手动开启';
       return;
     }
@@ -6263,6 +6401,8 @@ async function loadTopbarShiftContext() {
     badge.classList.remove('badge-soon');
   } catch (e) {
     badge.textContent = '自动排班';
+    const dateEl = document.getElementById('topbarBusinessDate');
+    if (dateEl) dateEl.textContent = '暂不可用';
     badge.title = '班次由程序按北京时间自动计算；状态暂时无法读取';
   }
 }
