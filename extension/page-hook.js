@@ -4,7 +4,7 @@
 
   const lastRequest = { meituan: null, ctrip: null };
   let ctripDetailTemplate = null;
-  let ctripRuntimeConfig = { detailPath: "/restapi/soa2/27204/getOrderDetail", listEndpointPath: "", listPath: "orderList", fields: {}, costPriority: [], statusRules: [] };
+  let ctripRuntimeConfig = { detailPath: "/restapi/soa2/27204/getOrderDetail", listEndpointPath: "", listPath: "orderList", fields: {}, costPriority: [], statusRules: [] };\n  let meituanRuntimeConfig = { detailPath:"", listEndpointPath:"", listPath:"", fields:{}, costPriority:[], statusRules:[] };
   const getPath = (obj, path) => String(path || "").split(".").reduce((v,k) => v == null ? undefined : v[k], obj);
   let lastKnownHotelId = "";
   let lastCtripList = [];
@@ -139,7 +139,7 @@
   const emit = (platform, data, requestUrl = "") => {
     const payload = extract(platform, data);
     if (!payload) return;
-    if (platform === "ctrip" && payload.kind === "list" && ctripRuntimeConfig.listEndpointPath) { try { if (!new URL(requestUrl, location.href).pathname.includes(ctripRuntimeConfig.listEndpointPath)) return; } catch { return; } }
+    const endpointPath = platform === "ctrip" ? ctripRuntimeConfig.listEndpointPath : meituanRuntimeConfig.listEndpointPath;\n    if (payload.kind === "list" && endpointPath) { try { if (!new URL(requestUrl, location.href).pathname.includes(endpointPath)) return; } catch { return; } }
     window.postMessage({ source: "YSPMS_OTA_CAPTURE", payload: { ...payload, capturedAt: Date.now() } }, "*");
     if (platform === "ctrip" && payload.kind === "list") {
       lastCtripList = ctripList(data) || [];
@@ -266,7 +266,7 @@
     return xhrSend.call(this, body);
   };
 
-  window.addEventListener("message", event => { if (event.source === window && event.data?.source === "YSPMS_CTRIP_CONFIG" && event.data.config) { const c=event.data.config; if(typeof c.detailPath==="string"&&c.detailPath.startsWith("/")) ctripRuntimeConfig.detailPath=c.detailPath; if(typeof c.listEndpointPath==="string") ctripRuntimeConfig.listEndpointPath=c.listEndpointPath; if(typeof c.listPath==="string"&&c.listPath.trim()) ctripRuntimeConfig.listPath=c.listPath; if(c.fields&&typeof c.fields==="object") ctripRuntimeConfig.fields=c.fields; if(Array.isArray(c.costPriority)) ctripRuntimeConfig.costPriority=c.costPriority; if(Array.isArray(c.statusRules)) ctripRuntimeConfig.statusRules=c.statusRules; } });
+  window.addEventListener("message", event => { if(event.source!==window||event.data?.source!=="YSPMS_OTA_CONFIG"||!event.data.config)return; const c=event.data.config, platform=event.data.platform; const target=platform==="meituan"?meituanRuntimeConfig:platform==="ctrip"?ctripRuntimeConfig:null; if(!target)return; for(const key of ["detailPath","listEndpointPath","listPath"])if(typeof c[key]==="string")target[key]=c[key]; if(c.fields&&typeof c.fields==="object")target.fields=c.fields; if(Array.isArray(c.costPriority))target.costPriority=c.costPriority; if(Array.isArray(c.statusRules))target.statusRules=c.statusRules; });
   window.addEventListener("message", async event => {
     if (event.source !== window || event.data?.source !== "YSPMS_OTA_CONTROL") return;
     const platform = event.data.platform;
