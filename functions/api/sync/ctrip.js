@@ -108,8 +108,8 @@ export async function onRequestPost({ request, env }) {
       platform_stay_range,actual_stay_range,created_at,updated_at,platform_status,platform_status_raw,platform_raw_json
     ) VALUES(?1,'携程',?2,?3,'','',?4,?5,?6,0,'','',?7,0,0,?8,'',?9,?9,?10,?11,?12)
     ON CONFLICT(order_no) DO UPDATE SET
-      status=CASE WHEN online_orders.platform_status IN ('cancelled','refunded') THEN 1 WHEN excluded.platform_status='unknown' THEN online_orders.status WHEN excluded.platform_status='checked_in' THEN 2 ELSE excluded.status END,
-      platform_status=CASE WHEN online_orders.platform_status IN ('cancelled','refunded') THEN online_orders.platform_status WHEN excluded.platform_status='unknown' THEN online_orders.platform_status ELSE excluded.platform_status END,
+      status=CASE WHEN online_orders.platform_status IN ('cancelled','refunded') THEN 1 WHEN excluded.platform_status='unknown' THEN online_orders.status WHEN online_orders.platform_status='checked_in' AND excluded.platform_status='accepted' THEN 2 WHEN excluded.platform_status='checked_in' THEN 2 ELSE excluded.status END,
+      platform_status=CASE WHEN online_orders.platform_status IN ('cancelled','refunded') THEN online_orders.platform_status WHEN excluded.platform_status='unknown' THEN online_orders.platform_status WHEN online_orders.platform_status='checked_in' AND excluded.platform_status='accepted' THEN 'checked_in' ELSE excluded.platform_status END,
       platform_status_raw=CASE WHEN excluded.platform_status_raw<>'' THEN excluded.platform_status_raw ELSE online_orders.platform_status_raw END,
       platform_raw_json=CASE WHEN excluded.platform_raw_json<>'{}' THEN excluded.platform_raw_json ELSE online_orders.platform_raw_json END,
       used=online_orders.used,used_room=online_orders.used_room,reserved_room=online_orders.reserved_room,redeemed_rooms=online_orders.redeemed_rooms,
