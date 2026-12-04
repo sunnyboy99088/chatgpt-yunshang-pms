@@ -115,9 +115,9 @@ export async function onRequestPost(context) {
       EXISTS(SELECT 1 FROM rooms WHERE room_no=?10 AND status='cleaning' AND updated_at=?11)
       AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?12 AND status='occupied' AND updated_at=?11)
       AND (?13='' OR EXISTS(SELECT 1 FROM ledger_records WHERE id=?13))
-      AND (?14='' OR EXISTS(SELECT 1 FROM online_orders WHERE order_no=?14 AND instr('/'||used_room||'/', '/'||?15||'('||?16||')/')>0))
+      AND (?14='' OR EXISTS(SELECT 1 FROM online_order_rooms WHERE order_no=?14 AND room_no=?15 AND checkin_status='checked_in'))
       THEN 'swap_room' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9`)
-    .bind(operationId,key,ledgerId,newRoomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),oldRoomId,oldMarker,newRoomId,ledgerId,onlineOrderNo,newRoomId,oldRoomId));
+    .bind(operationId,key,ledgerId,newRoomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),oldRoomId,oldMarker,newRoomId,ledgerId,onlineOrderNo,newRoomId));
   try {
     statements.push(db.prepare(`INSERT INTO system_config(cfg_key,cfg_value,updated_at)
       SELECT 'syncVersion',?1,?2 WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?3)
