@@ -28,6 +28,7 @@
   });
 
   try {
+    chrome.runtime.sendMessage({type:"GET_CTRIP_INTERFACE_CONFIG"}, result => { if (!chrome.runtime.lastError && result?.ok && result.config) window.postMessage({source:"YSPMS_CTRIP_CONFIG",config:result.config},"*"); });
     chrome.runtime.onMessage.addListener(message => {
       if (message?.type === "REFRESH_OTA") {
         window.postMessage({
