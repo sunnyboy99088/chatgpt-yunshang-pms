@@ -6,7 +6,7 @@ const DEFAULTS = {
     detailPath: "/restapi/soa2/27204/getOrderDetail", listEndpointPath: "", listPath: "orderList",
     fields: { orderId:["orderId","orderID","detail.orderID","detail.orderId"], formID:["formID","formId"], hotel:["hotel","hotelID","hotelId"], guestName:["clientName","guestName"], roomName:["roomName"], arrival:["arrival"], departure:["departure"], nights:["liveDays","nights"], quantity:["quantity"], statusType:["orderStatusType"], statusDesc:["orderStatusDesc"] },
     costPriority:["totalCost","orderRateInfo.costRateInfo.finalTotal","orderRoomPrices.costPrice*quantity","preTaxCost"],
-    statusRules:[{type:"CheckIn",descriptions:["已入住","已过离店日期"],result:"checked_in"},{type:"Canceled",descriptions:["已取消"],result:"cancelled"},{type:"",descriptions:["已确认","待入住","已接单"],result:"accepted"}]
+    statusRules:[{type:"CheckIn",descriptions:["已入住","已过离店日期"],result:"checked_in"},{type:"Receipt",descriptions:["已过离店日期"],result:"checked_in"},{type:"Canceled",descriptions:["已取消"],result:"cancelled"},{type:"",descriptions:["已确认","待入住","已接单"],result:"accepted"}]
   },
   meituan: {
     detailPath:"", listEndpointPath:"", listPath:"", fields:{orderId:["orderId","orderNo"],guestName:["contacts.0.name"],roomName:["roomName"],arrival:["checkInDateString"],departure:["checkOutDateString"],quantity:["roomCount"],statusType:["status","checkInStatus"]},
@@ -44,7 +44,13 @@ async function readConfig(db, platform) {
   const key="ota_interface_rules_"+platform;
   let row=await db.prepare("SELECT cfg_value FROM system_config WHERE cfg_key=?1").bind(key).first();
   if(!row?.cfg_value&&platform==="ctrip") row=await db.prepare("SELECT cfg_value FROM system_config WHERE cfg_key=?1").bind(LEGACY_CTRIP_KEY).first();
-  if(!row?.cfg_value) return safeConfig({},platform);
+  if(!row?.cfg_value) {
+    const defaults=safeConfig({},platform);
+    // 首次读取时把内置默认规则写入数据库；INSERT OR IGNORE 保证不覆盖管理员已保存的配置。
+    await db.prepare("INSERT OR IGNORE INTO system_config(cfg_key,cfg_value,updated_at) VALUES(?1,?2,?3)")
+      .bind(key,JSON.stringify(defaults),new Date().toISOString()).run();
+    return defaults;
+  }
   try{return safeConfig(JSON.parse(row.cfg_value),platform);}catch{return safeConfig({},platform);}
 }
 export async function onRequestGet({request,env}) {
