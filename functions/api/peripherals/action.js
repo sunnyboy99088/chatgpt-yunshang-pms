@@ -123,8 +123,8 @@ export async function onRequestPost(c){
       .bind(`cafe-rental:${rid}:legacy-posted`,rid,Number(cf.rent_fee||0),Number(cf.deposit||0),cf.channel,originalShift.date,originalShift.shift,cf.rent_time));
    }
    if(full&&action==="cafe_return"&&Number(cf.deposit||0)>0){
-    statements.push(db.prepare("INSERT INTO cafe_rental_finance_events(event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id) VALUES(?1,?2,'deposit_refunded',0,?3,?4,?5,?6,?7,'')")
-      .bind(`cafe-rental:${rid}:deposit-refund`,rid,-Number(cf.deposit),cf.channel,shift.business_date,shift.shift_name,at));
+    statements.push(db.prepare("INSERT INTO cafe_rental_finance_events(event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id,guest_name,machine_no,peri_name,qty,operator) VALUES(?1,?2,'deposit_refunded',0,?3,?4,?5,?6,?7,'',?8,?9,?10,?11,?12)")
+      .bind('cafe-rental:'+rid+':deposit-refund',rid,-Number(cf.deposit),cf.channel,shift.business_date,shift.shift_name,at,cf.guest_name,cf.machine_no,cf.peri_name,n,u.displayName));
    }
    statements.push(log(cf.peri_name,action==="cafe_return"?"归还":"损坏报损："+fault,n,num(pp.total),"网吧",cf.machine_no+"机",cf.guest_name,0,cf.peri_id));
    const gate=action==="cafe_damage"
