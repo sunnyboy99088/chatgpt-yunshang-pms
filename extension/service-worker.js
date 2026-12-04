@@ -37,7 +37,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       const s = await settings();
       if (!s.ctripKey) { sendResponse({ok:false}); return; }
-      const base = String(s.pmsBaseUrl || DEFAULTS.pmsBaseUrl).replace(/\\/+$/, "");
+      const base = String(s.pmsBaseUrl || DEFAULTS.pmsBaseUrl).replace(/\/+$/, "");
       try { const r = await fetch(base + "/api/integrations/ctrip-config", {headers:{"X-Ctrip-Sync-Key":s.ctripKey},cache:"no-store"}); const d = await r.json(); sendResponse({ok:r.ok && d.ok,config:d.config}); }
       catch { sendResponse({ok:false}); }
     })();
