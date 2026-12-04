@@ -87,17 +87,19 @@ export async function onRequestPost(context) {
   const onlineOrderNo = online ? String(stay.orderNo || "") : "";
   if (onlineOrderNo) {
     statements.push(db.prepare("UPDATE online_orders SET used_room=substr(replace('/'||used_room||'/', '/'||?2||'/', '/'||?1||'('||?2||')/'),2,length(replace('/'||used_room||'/', '/'||?2||'/', '/'||?1||'('||?2||')/'))-2),updated_at=?4 WHERE order_no=?3 AND instr('/'||used_room||'/', '/'||?2||'/')>0 AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?1 AND status='occupied' AND updated_at=?5)")
-      .bind(newRoomId,oldRoomId,onlineOrderNo,createdAt,oldMarker),
-      db.prepare(`UPDATE online_order_rooms SET room_no=?1,updated_at=?2
-        WHERE order_no=?3 AND room_no=?4 AND checkin_status='checked_in'
-          AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?1 AND status='occupied' AND updated_at=?5)`)
-        .bind(newRoomId,createdAt,onlineOrderNo,oldRoomId,oldMarker),
-      db.prepare(`INSERT INTO online_order_room_history(id,order_no,order_room_id,event_type,old_room_no,new_room_no,event_time,operator_id,operator_name,operation_id,note)
-        SELECT ?1,?2,id,'room_swap',?3,?4,?5,?6,?7,?8,'PMS换房；不增加已办理房间数'
-        FROM online_order_rooms WHERE order_no=?2 AND room_no=?4 AND checkin_status='checked_in' AND updated_at=?5`)
-        .bind(`ota-room-swap:${key}`,onlineOrderNo,oldRoomId,newRoomId,createdAt,user.id,user.displayName,key)
-    );
+      .bind(newRoomId,oldRoomId,onlineOrderNo,createdAt,oldMarker));
   }
+  // 逐房单元跟随真实入住迁移房号；不新建单元、不增加核销数。
+  statements.push(
+    db.prepare(`UPDATE online_order_rooms SET room_no=?1,updated_at=?2
+      WHERE room_no=?3 AND checkin_status='checked_in'
+        AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?1 AND status='occupied' AND updated_at=?4)`)
+      .bind(newRoomId,createdAt,oldRoomId,oldMarker),
+    db.prepare(`INSERT INTO online_order_room_history(id,order_no,order_room_id,event_type,old_room_no,new_room_no,event_time,operator_id,operator_name,operation_id,note)
+      SELECT 'ota-room-swap:'||?1||':'||order_no||':'||slot_no,order_no,id,'room_swap',?2,?3,?4,?5,?6,?1,'PMS换房；不增加已办理房间数'
+      FROM online_order_rooms WHERE room_no=?3 AND checkin_status='checked_in' AND updated_at=?4`)
+      .bind(key,oldRoomId,newRoomId,createdAt,user.id,user.displayName)
+  );
   if (diffAmount!==0) {
     statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone)
       SELECT ?1,?2,?3,?4,?5,?6,?7,'offline',?8,?9,?10,?11,?12,0,?13,?14,0,json_extract((SELECT stay_json FROM rooms WHERE room_no=?5),'$.phone')
