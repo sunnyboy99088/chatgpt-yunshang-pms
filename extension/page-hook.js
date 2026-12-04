@@ -4,6 +4,8 @@
 
   const lastRequest = { meituan: null, ctrip: null };
   let ctripDetailTemplate = null;
+  let ctripRuntimeConfig = { detailPath: "/restapi/soa2/27204/getOrderDetail", listPath: "orderList" };
+  const getPath = (obj, path) => String(path || "").split(".").reduce((v,k) => v == null ? undefined : v[k], obj);
   let lastKnownHotelId = "";
   let lastCtripList = [];
   const ctripDetailQueue = [];
@@ -11,7 +13,7 @@
   const ctripCompleted = new Map();
   let ctripDetailRunning = false;
   const pageIsMeituan = /(^|\.)meituan\.com$/i.test(location.hostname);
-  const DETAIL_PATH = "/restapi/soa2/27204/getOrderDetail";
+  const DETAIL_PATH = () => ctripRuntimeConfig.detailPath || "/restapi/soa2/27204/getOrderDetail";
 
   const platformForUrl = url => {
     try {
@@ -22,9 +24,9 @@
     return "";
   };
   const isCtripDetailUrl = url => {
-    try { return new URL(url, location.href).pathname.includes(DETAIL_PATH); } catch { return false; }
+    try { return new URL(url, location.href).pathname === DETAIL_PATH(); } catch { return false; }
   };
-  const ctripList = data => Array.isArray(data?.orderList) ? data.orderList
+  const ctripList = data => Array.isArray(getPath(data, ctripRuntimeConfig.listPath)) ? getPath(data, ctripRuntimeConfig.listPath) : Array.isArray(data?.orderList) ? data.orderList
     : Array.isArray(data?.data?.orderList) ? data.data.orderList
     : Array.isArray(data?.orders) ? data.orders : null;
   const ctripDetail = data => data?.detail || data?.data?.detail || null;
@@ -238,6 +240,7 @@
     return xhrSend.call(this, body);
   };
 
+  window.addEventListener("message", event => { if (event.source === window && event.data?.source === "YSPMS_CTRIP_CONFIG" && event.data.config) { const c=event.data.config; if(typeof c.detailPath==="string"&&c.detailPath.startsWith("/")) ctripRuntimeConfig.detailPath=c.detailPath; if(typeof c.listPath==="string"&&c.listPath.trim()) ctripRuntimeConfig.listPath=c.listPath; } });
   window.addEventListener("message", async event => {
     if (event.source !== window || event.data?.source !== "YSPMS_OTA_CONTROL") return;
     const platform = event.data.platform;
