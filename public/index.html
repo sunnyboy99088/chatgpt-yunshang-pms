@@ -3759,7 +3759,15 @@ function onOnlinePlatformChange() {
     return;
   }
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-  const statusLabel = {0:'已接单·待入住',1:'已取消',2:'已入住',3:'新订单·未接单',4:'未知状态'};
+  const statusLabel = {0:'已接单·待入住',1:'已取消',2:'美团已入住·待PMS登记',3:'新订单·未接单',4:'未知状态'};
+  // 美团“已入住/已消费”是平台侧状态，不代表 PMS 已经办理入住。
+  // PMS 是否还能核销，只由本地 redeemedRooms/used 和房间入住记录决定。
+  const canRedeemFromPms = o => {
+    const status = Number(o.status ?? 4);
+    const booked = Math.max(1, Number(o.bookedRooms || 1));
+    const redeemed = Math.max(0, Number(o.redeemedRooms ?? 0));
+    return (status === 0 || status === 2) && !o.used && redeemed < booked;
+  };
   sel.innerHTML = orders.map(o => {
     const booked = Math.max(1, Number(o.bookedRooms || 1));
     const redeemed = Math.max(0, Number(o.redeemedRooms ?? 0));
@@ -3769,9 +3777,9 @@ function onOnlinePlatformChange() {
     const dateRange = String(o.platformStayRange || '').trim();
     const status = Number(o.status ?? 4);
     const checkInDate = dateRange.match(/\d{4}-\d{2}-\d{2}/)?.[0] || '';
-    const future = status === 0 && checkInDate && checkInDate > SYS_TODAY_STR;
+    const future = (status === 0 || status === 2) && checkInDate && checkInDate > SYS_TODAY_STR;
     const reservedElsewhere = Boolean(o.reservedRoom && o.reservedRoom !== currentRoomId);
-    const blocked = status !== 0 || Boolean(o.used) || redeemed >= booked || reservedElsewhere;
+    const blocked = !canRedeemFromPms(o) || reservedElsewhere;
     const suffix = future ? ' · 未到入住日' : '';
     const style = future ? ' style="background:#FFF1D6;color:#B45309;font-weight:600;"' : '';
     return `<option value="${esc(o.orderNo)}"${blocked ? ' disabled' : ''}${style}>${esc(name)} · ${esc(roomType)} · ${remaining}/${booked}间 · ${esc(dateRange)} · ${Number(o.days || 1)}晚 · ${statusLabel[status] || statusLabel[4]}${suffix}</option>`;
@@ -3779,12 +3787,9 @@ function onOnlinePlatformChange() {
   if (state.modalCtx.ciPresetOrderNo && orders.some(o => o.orderNo === state.modalCtx.ciPresetOrderNo)) {
     sel.value = state.modalCtx.ciPresetOrderNo;
   } else {
-    const firstAvailable = orders.find(o => {
-      const booked = Math.max(1, Number(o.bookedRooms || 1));
-      const redeemed = Math.max(0, Number(o.redeemedRooms ?? 0));
-      return Number(o.status ?? 4) === 0 && !o.used && redeemed < booked &&
-        (!o.reservedRoom || o.reservedRoom === currentRoomId);
-    });
+    const firstAvailable = orders.find(o =>
+      canRedeemFromPms(o) && (!o.reservedRoom || o.reservedRoom === currentRoomId)
+    );
     if (firstAvailable) sel.value = firstAvailable.orderNo;
   }
   onSelectPlatformOrder();
@@ -3813,10 +3818,9 @@ function onSelectPlatformOrder() {
   const alreadyInRoom = state.rooms.find(r => r.status === 'occupied' && r.stay?.orderNo === ord.orderNo);
   let reason = '';
   if (status === 1) reason = '该订单已取消，不能办理入住。';
-  else if (status === 2) reason = '该订单已入住/已消费，不能重复办理。';
   else if (status === 3) reason = '该订单尚未被美团接单，暂不能核销入住。';
-  else if (status !== 0) reason = '平台订单状态未知，请先核实美团后台状态。';
-  else if (redeemed >= booked || ord.used) reason = `该订单已全部核销。已核销 ${redeemed}/${booked} 间。`;
+  else if (status !== 0 && status !== 2) reason = '平台订单状态未知，请先核实美团后台状态。';
+  else if (redeemed >= booked || ord.used) reason = `该订单已全部由 PMS 核销。已核销 ${redeemed}/${booked} 间。`;
   else if (ord.reservedRoom && ord.reservedRoom !== currentRoomId) reason = '该订单已指定其他房间。';
   else if (alreadyInRoom) reason = '该订单已有房间正在入住，不能重复办理。';
 
