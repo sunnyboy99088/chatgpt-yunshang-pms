@@ -152,7 +152,7 @@ export async function onRequestPost(context) {
       db.prepare(`UPDATE online_order_rooms
         SET checkin_status='checked_in', room_no=?1, checkin_time=?2,
             checkin_operation_id=?3, updated_at=?2
-        WHERE id=?4 AND order_no=?5 AND checkin_status='pending' AND EXISTS(${roomGate})`)
+        WHERE id=?4 AND order_no=?5 AND checkin_status='pending' AND ${roomGate}`)
         .bind(orderRoom,createdAt,key,orderRoomUnit.id,order.order_no,...roomGateValues),
       db.prepare(`INSERT INTO online_order_room_history(
           id,order_no,order_room_id,event_type,old_room_no,new_room_no,event_time,operator_id,operator_name,operation_id,note
