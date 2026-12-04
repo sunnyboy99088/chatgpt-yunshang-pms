@@ -33,6 +33,16 @@ chrome.alarms.onAlarm.addListener(async alarm => {
 let syncQueue = Promise.resolve();
 const lastQueuedCaptureAt = { meituan: 0, ctrip: 0 };
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "GET_CTRIP_INTERFACE_CONFIG") {
+    (async () => {
+      const s = await settings();
+      if (!s.ctripKey) { sendResponse({ok:false}); return; }
+      const base = String(s.pmsBaseUrl || DEFAULTS.pmsBaseUrl).replace(/\\/+$/, "");
+      try { const r = await fetch(base + "/api/integrations/ctrip-config", {headers:{"X-Ctrip-Sync-Key":s.ctripKey},cache:"no-store"}); const d = await r.json(); sendResponse({ok:r.ok && d.ok,config:d.config}); }
+      catch { sendResponse({ok:false}); }
+    })();
+    return true;
+  }
   if (message?.type === "SYNC_OTA_ORDERS") {
     // 同一平台按捕获顺序串行发送，避免较早的响应晚到覆盖新状态。
     syncQueue = syncQueue.then(async () => {
