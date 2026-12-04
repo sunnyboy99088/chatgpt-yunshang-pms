@@ -2974,7 +2974,12 @@ function renderRoomsPage() {
       actionsHtml = `<div class="room-actions-single"><button class="btn-success" onclick="finishCleaning('${room.id}')">查房完成 · 置为空闲</button></div>`;
     } else if (s) {
       const borrowedArr = Array.isArray(s.peripherals) ? s.peripherals : [];
-      const periCount = borrowedArr.reduce((sum, item) => sum + (item.qty || 0), 0);
+      const periCount = borrowedArr.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+      // 款数按外设分类去重；旧租借记录没有分类快照时，回查当前外设档案。
+      const periCategoryCount = new Set(borrowedArr.map(item => {
+        const peri = state.peripherals.find(p => p.id === item.periId);
+        return item.category || peri?.category || item.name;
+      }).filter(Boolean)).size;
       const chClass = getChannelBadgeClass(s.channel);
       const chLabel = s.payMode === 'offline' ? `线下·${s.channel}` : `线上·${s.channel}`;
       const stayBadge = s.stayType === 'hour' ? `钟点房(${s.hours}h)` : `全日(${s.days}天)`;
@@ -2998,7 +3003,7 @@ function renderRoomsPage() {
           <div class="guest-row"><span>电话：</span><strong>${s.phone}</strong></div>
           <div class="guest-row"><span>入住：</span><strong>${s.checkinTime}</strong></div>
           <div class="guest-row"><span>退房：</span><strong style="color:${vs.code === 'overdue' ? '#DC2626' : vs.code === 'soon' ? '#B45309' : '#0F172A'}">${s.checkoutTime}</strong></div>
-          <div class="guest-row"><span>已租外设合计：</span><strong>${periCount} 件（${borrowedArr.length} 款）</strong></div>
+          <div class="guest-row"><span>已租外设合计：</span><strong>${periCount} 件（${periCategoryCount} 款）</strong></div>
           ${periListHtml}
           <div class="guest-row" style="margin-top:6px;padding-top:6px;border-top:1px dashed #CBD5E1;">
             <span>房费 ¥${s.fee}</span>
