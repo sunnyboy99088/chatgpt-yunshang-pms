@@ -4,7 +4,7 @@
 
 ## 总览
 
-当前结构快照包含 **22 张业务表**。Cloudflare D1 内部表（例如 `_cf_KV`）和 SQLite 自动生成索引不属于 PMS 业务表。
+当前结构快照包含 **24 张业务表**。Cloudflare D1 内部表（例如 `_cf_KV`）和 SQLite 自动生成索引不属于 PMS 业务表。
 
 | 表 | 用途 |
 |---|---|
@@ -17,7 +17,9 @@
 | `ledger_attribution_authorizations` | 允许调整指定财务流水归属的一次性授权凭证。 |
 | `ledger_records` | 酒店核心收款/退款/押金财务流水。 |
 | `login_attempts` | 登录失败次数、限流窗口和临时锁定状态。 |
-| `online_orders` | 美团、携程等 OTA 平台订单及分房核销进度。 |
+| `online_orders` | 美团、携程等 OTA 平台订单；平台状态与 PMS 本地入住状态分离。 |
+| `online_order_rooms` | OTA订单逐间对应的PMS入住单元，记录待办理、入住中、已退房生命周期。 |
+| `online_order_room_history` | OTA订单房间单元的入住、换房、退房历史。 |
 | `payment_channels` | 线下/线上收款渠道配置。 |
 | `peripheral_categories` | 外设分类字典。 |
 | `peripheral_incidents` | 外设报损、维修、返厂等售后事件。 |
@@ -417,3 +419,39 @@ PMS系统级键值配置及同步版本。
 - `online_orders.status` 的美团状态码：`0` 已接单待入住；`1` 已取消；`2` 已入住/已消费；`3` 新订单未接单；`4` 未识别状态（禁止核销）。携程或其他平台若接入不同状态字典，应在对应同步接口中单独映射，不能直接套用美团状态码。
 - `online_orders.bottom_price` 存储人民币元；美团原始价格字段以分为单位，同步时除以 100。
 - `schema.sql` 是初始化结构快照，不是自动迁移脚本；不要在已有生产数据库上直接重复执行建表语句。
+
+
+### `online_orders`
+
+OTA平台订单主表。平台状态由美团/携程同步更新；PMS入住数量及入住单元只由PMS业务接口维护。
+
+| 字段 | SQLite 定义 | 说明 |
+|---|---|---|
+| `platform_status` | `TEXT NOT NULL DEFAULT 'unknown'` | 规范化平台状态：new、accepted、checked_in、cancelled、refunded、unknown。 |
+| `platform_status_raw` | `TEXT NOT NULL DEFAULT ''` | 平台原始状态字段组合，供核对映射。 |
+| `platform_raw_json` | `TEXT NOT NULL DEFAULT '{}'` | 最近一次同步的原始订单JSON。 |
+| `booked_rooms` | `INTEGER NOT NULL DEFAULT 1` | 平台预订间数。 |
+| `redeemed_rooms` | `INTEGER NOT NULL DEFAULT 0` | PMS已登记入住的房间单元数，包含已退房单元。 |
+| `used_room` | `TEXT NOT NULL DEFAULT ''` | 历史兼容字段；新逻辑以逐房单元表为准。 |
+
+旧字段 `status` 暂时保留为兼容字段，不再作为 PMS 入住状态使用。
+
+### `online_order_rooms`
+
+每个 OTA 预订房间对应一条 PMS 房间入住单元记录。入住数量按已办理入住的单元汇总；换房不增加数量，退房将单元状态改为 `checked_out`，不回退已办理数量。
+
+| 字段 | SQLite 定义 | 说明 |
+|---|---|---|
+| `id` | `TEXT PRIMARY KEY` | 房间单元唯一ID。 |
+| `order_no` | `TEXT NOT NULL` | OTA订单号。 |
+| `slot_no` | `INTEGER NOT NULL` | 订单内房间序号。 |
+| `checkin_status` | `TEXT NOT NULL` | pending、checked_in、checked_out。 |
+| `room_no` | `TEXT NOT NULL DEFAULT ''` | 当前/最后关联房号。 |
+| `checkin_time` | `TEXT NOT NULL DEFAULT ''` | PMS实际办理入住时间。 |
+| `checkout_time` | `TEXT NOT NULL DEFAULT ''` | PMS实际退房时间。 |
+| `checkin_operation_id` | `TEXT NOT NULL DEFAULT ''` | 入住业务幂等标识。 |
+| `checkout_operation_id` | `TEXT NOT NULL DEFAULT ''` | 退房业务幂等标识。 |
+
+### `online_order_room_history`
+
+逐房入住单元历史表，追加记录 checkin、room_swap、checkout 事件，保留换房前后的房号，不改变已登记数量。
