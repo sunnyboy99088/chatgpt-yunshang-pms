@@ -7090,6 +7090,92 @@ restoreExistingAuthSession();
   });
 })();
 
+(function initOtaOrderHoverSelects() {
+  const ids = ['ciOnlineOrderSelect', 'resOnlineOrderSelect', 'extOnlineOrderSelect'];
+  const records = new WeakMap();
+  let active = null, tip = null;
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function details(no) {
+    const o = (state.onlineOrders || []).find(x => String(x.orderNo) === String(no));
+    return o ? { room:o.roomTypeHint || o.roomType || '房型未注明', dates:o.platformStayRange || '未提供', platform:getOtaPlatformStatusLabel(o), pms:getOtaPmsStatusLabel(o) } : null;
+  }
+  function hideTip() { if (tip) tip.classList.remove('open'); }
+  function moveTip(e) {
+    if (!tip || !tip.classList.contains('open')) return;
+    const gap=16, pad=12, r=tip.getBoundingClientRect();
+    let x=e.clientX+gap, y=e.clientY+gap;
+    if(x+r.width>innerWidth-pad)x=e.clientX-r.width-gap;
+    if(y+r.height>innerHeight-pad)y=e.clientY-r.height-gap;
+    tip.style.left=Math.max(pad,x)+'px'; tip.style.top=Math.max(pad,y)+'px';
+  }
+  function showTip(no,e) {
+    const d=details(no); if(!d){hideTip();return;}
+    if(!tip){tip=document.createElement('div');tip.className='pms-ota-hover-detail';document.body.appendChild(tip);}
+    tip.innerHTML='<div><span>预订房型</span><strong>'+esc(d.room)+'</strong></div><div><span>入离日期</span><strong>'+esc(d.dates)+'</strong></div><div><span>平台状态</span><strong>'+esc(d.platform)+'</strong></div><div><span>PMS状态</span><strong>'+esc(d.pms)+'</strong></div>';
+    tip.classList.add('open'); moveTip(e);
+  }
+  function close() { if(!active)return; active.list.classList.remove('open');active.root.classList.remove('is-open');active.button.setAttribute('aria-expanded','false');active=null;hideTip(); }
+  function sync(r) {
+    const op=r.select.selectedOptions?.[0];
+    r.button.textContent=op?op.textContent.trim():'请选择线上订单';
+    r.button.disabled=r.select.disabled||!op||!op.value;
+    r.button.title=r.button.textContent;
+  }
+  function render(r) {
+    r.list.innerHTML='';
+    Array.from(r.select.options).forEach(op=>{
+      if(!op.value && r.select.options.length===1)return;
+      const b=document.createElement('button');b.type='button';b.className='pms-ota-option'+(op.disabled?' is-disabled':'');b.textContent=op.textContent.trim();b.disabled=op.disabled;b.dataset.value=op.value;b.setAttribute('role','option');b.setAttribute('aria-selected',op.selected?'true':'false');
+      b.addEventListener('mouseenter',e=>{if(!op.disabled&&op.value)showTip(op.value,e);});
+      b.addEventListener('mousemove',e=>{if(!op.disabled&&op.value){if(!tip?.classList.contains('open'))showTip(op.value,e);else moveTip(e);}});
+      b.addEventListener('mouseleave',hideTip);
+      b.addEventListener('click',()=>{
+        if(op.disabled)return;
+        r.select.value=op.value;r.select.dispatchEvent(new Event('change',{bubbles:true}));sync(r);
+        r.list.querySelectorAll('.pms-ota-option').forEach(x=>x.setAttribute('aria-selected',x.dataset.value===r.select.value?'true':'false'));
+        close();
+      });
+      r.list.appendChild(b);
+    });
+  }
+  function enhance(sel) {
+    if(!sel||records.has(sel))return;
+    const root=document.createElement('div');root.className='pms-ota-select-wrap';
+    const button=document.createElement('button');button.type='button';button.className='pms-ota-select-trigger';button.setAttribute('aria-haspopup','listbox');button.setAttribute('aria-expanded','false');
+    const list=document.createElement('div');list.className='pms-ota-select-list';list.setAttribute('role','listbox');root.append(button,list);sel.insertAdjacentElement('afterend',root);sel.classList.add('pms-ota-native-select-hidden');
+    const r={select:sel,root,button,list};records.set(sel,r);
+    button.addEventListener('click',()=>{if(button.disabled)return;if(active?.select===sel){close();return;}close();render(r);root.classList.add('is-open');list.classList.add('open');button.setAttribute('aria-expanded','true');active=r;});
+    sel.addEventListener('change',()=>sync(r));
+    new MutationObserver(()=>{sync(r);if(active?.select===sel)render(r);}).observe(sel,{childList:true,subtree:true,attributes:true,characterData:true});
+    sync(r);
+  }
+  const css=document.createElement('style');
+  css.textContent=`
+    select.pms-ota-native-select-hidden{position:absolute!important;width:1px!important;height:1px!important;min-height:1px!important;padding:0!important;margin:-1px!important;opacity:0!important;pointer-events:none!important;overflow:hidden!important}
+    .pms-ota-select-wrap{position:relative;width:100%;min-width:0}
+    .pms-ota-select-trigger{display:block;width:100%;height:40px;min-height:40px;padding:0 34px 0 12px;border:1px solid #CBD5E1;border-radius:9px;background:#fff;color:#0F172A;text-align:left;font:16px/38px inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative}
+    .pms-ota-select-trigger:after{content:"";position:absolute;right:13px;top:15px;width:8px;height:8px;border-right:1.7px solid #475569;border-bottom:1.7px solid #475569;transform:rotate(45deg)}
+    .pms-ota-select-wrap.is-open .pms-ota-select-trigger{border-color:#4F46E5;box-shadow:0 0 0 3px rgba(79,70,229,.12)}
+    .pms-ota-select-trigger:disabled{background:#F1F5F9;color:#94A3B8;cursor:not-allowed}
+    .pms-ota-select-list{display:none;position:absolute;z-index:10060;left:0;top:calc(100% + 4px);width:100%;min-width:100%;max-height:280px;overflow-y:auto;overflow-x:hidden;padding:4px;background:#fff;border:1px solid #CBD5E1;border-radius:10px;box-shadow:0 14px 34px rgba(15,23,42,.18)}
+    .pms-ota-select-list.open{display:block}
+    .pms-ota-option{display:block;width:100%;height:36px;min-height:36px;padding:0 9px;border:0;border-radius:6px;background:#fff;color:#0F172A;text-align:left;font:13px/36px inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .pms-ota-option:hover:not(:disabled),.pms-ota-option[aria-selected="true"]{background:#EEF2FF;color:#3730A3}
+    .pms-ota-option:disabled{color:#94A3B8;cursor:not-allowed;background:#F8FAFC}
+    .pms-ota-hover-detail{display:none;position:fixed;z-index:10080;pointer-events:none;min-width:250px;max-width:min(360px,calc(100vw - 24px));padding:11px 13px;background:#fff;border:1px solid #CBD5E1;border-radius:10px;box-shadow:0 14px 34px rgba(15,23,42,.22);font-size:12px;line-height:1.55;color:#334155}
+    .pms-ota-hover-detail.open{display:block}
+    .pms-ota-hover-detail>div{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;padding:3px 0}
+    .pms-ota-hover-detail span{color:#64748B;white-space:nowrap;flex-shrink:0}
+    .pms-ota-hover-detail strong{color:#0F172A;text-align:right;font-weight:600;overflow-wrap:anywhere}
+  `;
+  document.head.appendChild(css);
+  ids.forEach(id=>enhance(document.getElementById(id)));
+  document.addEventListener('click',e=>{if(active&&!active.root.contains(e.target))close();});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
+  window.addEventListener('resize',close);
+  window.addEventListener('scroll',()=>{if(active)close();},true);
+})();
+
 </script>
 </body>
 </html>
