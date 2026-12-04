@@ -195,28 +195,43 @@
       return { url, method, headers, body, at: Date.now() };
     } catch { return null; }
   };
+  const firstPresent = (obj, keys) => {
+    for (const key of keys) {
+      const value = obj?.[key];
+      if (value !== undefined && value !== null && value !== "") return { key, value };
+    }
+    return { key: keys[0], value: undefined };
+  };
   const rememberDetailTemplate = req => {
     if (!req || !isCtripDetailUrl(req.url) || !req.body) return;
     try {
       const parsed = JSON.parse(req.body);
-      if (!parsed || typeof parsed !== "object" || !parsed.orderId || !parsed.formID || !parsed.hotel) return;
-      ctripDetailTemplate = { ...req, bodyObject: parsed };
-      lastKnownHotelId = String(parsed.hotel);
+      if (!parsed || typeof parsed !== "object") return;
+      const order = firstPresent(parsed, ["orderId","orderID","order_id"]);
+      const form = firstPresent(parsed, ["formID","formId","form_id"]);
+      const hotel = firstPresent(parsed, ["hotel","hotelID","hotelId","hotel_id"]);
+      if (!order.value || form.value == null || hotel.value == null) return;
+      ctripDetailTemplate = {
+        ...req, bodyObject: parsed,
+        bodyKeys: { orderId: order.key, formID: form.key, hotel: hotel.key }
+      };
+      lastKnownHotelId = String(hotel.value);
       if (lastCtripList.length) queueCtripDetails(lastCtripList);
     } catch {}
   };
   const queueCtripDetails = list => {
     if (!Array.isArray(list) || !ctripDetailTemplate) return;
     for (const item of list) {
-      const orderId = String(item?.orderId ?? item?.orderID ?? "").trim();
-      const formID = item?.formID ?? item?.formId;
-      const hotel = item?.hotel ?? item?.hotelID ?? item?.hotelId ?? lastKnownHotelId;
+      const orderId = configuredValue(item,"orderId") ?? item?.orderId ?? item?.orderID ?? item?.order_id;
+      const formID = configuredValue(item,"formID") ?? item?.formID ?? item?.formId ?? item?.form_id;
+      const hotel = configuredValue(item,"hotel") ?? item?.hotel ?? item?.hotelID ?? item?.hotelId ?? item?.hotel_id ?? lastKnownHotelId;
       if (!orderId || formID == null || hotel == null) continue;
-      if (orderId === String(ctripDetailTemplate.bodyObject.orderId)) continue;
-      const doneAt = ctripCompleted.get(orderId) || 0;
-      if (Date.now() - doneAt < 6 * 60 * 60 * 1000 || ctripQueued.has(orderId)) continue;
-      ctripQueued.add(orderId);
-      ctripDetailQueue.push({ orderId, formID, hotel });
+      const normalizedOrderId = String(orderId).trim();
+      if (normalizedOrderId === String(ctripDetailTemplate.bodyObject[ctripDetailTemplate.bodyKeys.orderId])) continue;
+      const doneAt = ctripCompleted.get(normalizedOrderId) || 0;
+      if (Date.now() - doneAt < 6 * 60 * 60 * 1000 || ctripQueued.has(normalizedOrderId)) continue;
+      ctripQueued.add(normalizedOrderId);
+      ctripDetailQueue.push({ orderId: normalizedOrderId, formID, hotel });
     }
     runCtripDetailQueue();
   };
@@ -228,7 +243,12 @@
         const item = ctripDetailQueue.shift();
         try {
           const template = ctripDetailTemplate;
-          const body = { ...template.bodyObject, orderId: item.orderId, formID: item.formID, hotel: item.hotel };
+          const body = {
+            ...template.bodyObject,
+            [template.bodyKeys.orderId]: item.orderId,
+            [template.bodyKeys.formID]: item.formID,
+            [template.bodyKeys.hotel]: item.hotel
+          };
           const headers = { ...template.headers };
           if (!Object.keys(headers).some(k => k.toLowerCase() === "content-type")) headers["Content-Type"] = "application/json";
           const response = await originalFetch(template.url, {
