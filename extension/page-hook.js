@@ -10,14 +10,14 @@
   const ctripQueued = new Set();
   const ctripCompleted = new Map();
   let ctripDetailRunning = false;
-  const pageIsMeituan = /(^|\\.)meituan\\.com$/i.test(location.hostname);
+  const pageIsMeituan = /(^|\.)meituan\.com$/i.test(location.hostname);
   const DETAIL_PATH = "/restapi/soa2/27204/getOrderDetail";
 
   const platformForUrl = url => {
     try {
       const u = new URL(url, location.href);
       if (u.hostname === "ebooking.ctrip.com") return "ctrip";
-      if (pageIsMeituan || /meituan\\.com$/.test(u.hostname)) return "meituan";
+      if (pageIsMeituan || /meituan\.com$/.test(u.hostname)) return "meituan";
     } catch {}
     return "";
   };
