@@ -6504,7 +6504,7 @@ function renderAll() {
   renderRoomsPage();
   if (state.currentPage === 'peripherals') renderPeripheralsPage();
   if (state.currentPage === 'cafeRent') renderCafeRentPage();
-  if (state.currentPage === 'handover') renderHandoverPage();
+  if (state.currentPage === 'handover') { __pmsHandoverSnapshotAt = 0; renderHandoverPage(); }
   if (state.currentPage === 'stats') renderStatsPage();
   if (state.currentPage === 'audit') renderAuditPage();
   if (state.currentPage === 'pricing') renderPricingPage();
@@ -6587,7 +6587,7 @@ setInterval(async () => {
 }, 4000);
 if (!window.__pmsHandoverPollTimer) window.__pmsHandoverPollTimer = setInterval(() => {
   if (state.isLoggedIn && state.currentPage === 'handover' && !document.querySelector('.modal-backdrop.open')) refreshHandoverPageSnapshot();
-}, 1500);
+}, 2500);
   
 (function () {
   const el = document.getElementById('realtime-clock');
