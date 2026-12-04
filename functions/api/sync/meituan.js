@@ -166,13 +166,17 @@ function normalizeToOnlineOrder(raw, nowStr) {
       : 0;
 
   const usedRoom = String(raw?.used_room ?? raw?.usedRoom ?? raw?.roomNo ?? "").trim();
-  const redeemedRooms = Math.max(0, parseInt(raw?.redeemed_rooms ?? raw?.redeemedRooms ?? 0, 10) || 0);
-  const used = redeemedRooms >= bookedRooms ? 1 : 0;
+  // 核销数量完全属于PMS，绝不采信OTA载荷中的同名字段。
+  const redeemedRooms = 0;
+  const used = 0;
 
   return {
     order_no: orderNo,
     platform: "美团",
     status: statusCode,
+    platform_status: ({0:"accepted",1:"cancelled",2:"checked_in",3:"new",4:"unknown"})[statusCode] || "unknown",
+    platform_status_raw: [raw?.status,raw?.appointmentStatus,raw?.checkInStatus,raw?.orderDisplayLabel].map(v=>v==null?"":String(v)).join("|"),
+    platform_raw_json: JSON.stringify(raw),
     guest_name: guestName,
     id_card: idCard,
     phone,
@@ -247,22 +251,30 @@ export async function onRequestPost({ request, env }) {
         order_no, platform, status, guest_name, id_card, phone,
         room_type_hint, days, bottom_price, used, used_room, reserved_room,
         booked_rooms, booked_rooms_2, redeemed_rooms, platform_stay_range, actual_stay_range,
-        created_at, updated_at
+        created_at, updated_at, platform_status, platform_status_raw, platform_raw_json
       ) VALUES (
         ?1, ?2, ?3, ?4, ?5, ?6,
         ?7, ?8, ?9, ?10, ?11, ?12,
         ?13, ?14, ?15, ?16, ?17,
-        ?18, ?19
+        ?18, ?19, ?20, ?21, ?22
       )
       ON CONFLICT(order_no) DO UPDATE SET
         -- 平台状态只允许向前推进，避免旧列表/延迟响应把已接单或已入住回退。
         -- 1=已取消、2=已入住视为终态；4=未知状态不覆盖已知状态。
         status = CASE
-          WHEN online_orders.status = 1 THEN 1
-          WHEN excluded.status = 4 THEN online_orders.status
-          WHEN online_orders.status = 2 AND excluded.status IN (0, 3) THEN 2
+          WHEN online_orders.platform_status = 'cancelled' THEN 1
+          WHEN excluded.platform_status = 'unknown' THEN online_orders.status
+          WHEN online_orders.platform_status = 'checked_in' AND excluded.platform_status IN ('accepted','new') THEN 2
           ELSE excluded.status
         END,
+        platform_status = CASE
+          WHEN online_orders.platform_status = 'cancelled' THEN 'cancelled'
+          WHEN excluded.platform_status = 'unknown' THEN online_orders.platform_status
+          WHEN online_orders.platform_status = 'checked_in' AND excluded.platform_status IN ('accepted','new') THEN 'checked_in'
+          ELSE excluded.platform_status
+        END,
+        platform_status_raw = CASE WHEN excluded.platform_status_raw <> '' THEN excluded.platform_status_raw ELSE online_orders.platform_status_raw END,
+        platform_raw_json = CASE WHEN excluded.platform_raw_json <> '{}' THEN excluded.platform_raw_json ELSE online_orders.platform_raw_json END,
         guest_name = CASE
           WHEN excluded.guest_name != '' THEN excluded.guest_name
           ELSE online_orders.guest_name
@@ -312,7 +324,10 @@ export async function onRequestPost({ request, env }) {
         r.platform_stay_range,
         r.actual_stay_range,
         r.created_at,
-        r.updated_at
+        r.updated_at,
+        r.platform_status,
+        r.platform_status_raw,
+        r.platform_raw_json
       )
     );
 
