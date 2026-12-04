@@ -2687,6 +2687,7 @@ async function updateDbUser(userId) {
   document.getElementById('dbUserPwd_' + userId).value = '';
   showToast('账号信息已更新并保存至数据库', 'success');
   loadAndRenderDbUsers();
+  loadCtripInterfaceRules();
 }
 
 async function toggleDbUserEnabled(userId, enabledVal) {
@@ -6494,10 +6495,24 @@ function renderSettingsPage() {
         <button class="btn-primary" ${['admin','director'].includes(state.role) ? '' : 'disabled'} onclick="addOtaPlatform()">+ 添加线上平台</button>
       </div>
     </div>
+    <div class="card" style="margin-bottom:16px;">
+      <div style="font-weight:700;font-size:15px;margin-bottom:6px;">携程接口规则配置</div>
+      <div style="font-size:12px;color:#64748B;margin-bottom:10px;">仅影响携程抓取与解析，不影响美团同步和财务流程。配置保存到D1，扩展下次刷新携程后台时读取。</div>
+      <label>详情接口路径<input id="ctripDetailPath" type="text" style="width:100%;"></label>
+      <label>列表字段路径<input id="ctripListPath" type="text" style="width:100%;"></label>
+      <label>订单字段映射规则（JSON）<textarea id="ctripFields" rows="7" style="width:100%;font-family:monospace;"></textarea></label>
+      <label>酒店底价提取优先级（JSON数组）<textarea id="ctripCostPriority" rows="4" style="width:100%;font-family:monospace;"></textarea></label>
+      <label>平台状态识别规则（JSON数组）<textarea id="ctripStatusRules" rows="5" style="width:100%;font-family:monospace;"></textarea></label>
+      <button class="btn-primary" onclick="saveCtripInterfaceRules()">保存携程接口规则</button> <button class="btn-secondary" onclick="loadCtripInterfaceRules()">重新读取</button> <button class="btn-secondary" onclick="resetCtripInterfaceRules()">恢复默认</button>
+      <div id="ctripConfigStatus" style="font-size:12px;color:#64748B;margin-top:8px;"></div>
+    </div>
   `;
   loadAndRenderDbUsers();
 }
 
+async function loadCtripInterfaceRules(){if(state.role!=="admin")return;const el=id=>document.getElementById(id);try{const r=await fetch("/api/integrations/ctrip-config",{cache:"no-store"});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"读取失败");const c=d.config||{};el("ctripDetailPath").value=c.detailPath||"/restapi/soa2/27204/getOrderDetail";el("ctripListPath").value=c.listPath||"orderList";el("ctripFields").value=JSON.stringify(c.fields||{},null,2);el("ctripCostPriority").value=JSON.stringify(c.costPriority||[],null,2);el("ctripStatusRules").value=JSON.stringify(c.statusRules||[],null,2);el("ctripConfigStatus").textContent="已读取D1配置";}catch(e){el("ctripConfigStatus").textContent="读取失败："+e.message;}}
+async function saveCtripInterfaceRules(){if(state.role!=="admin")return;const el=id=>document.getElementById(id);try{const config={detailPath:el("ctripDetailPath").value.trim(),listPath:el("ctripListPath").value.trim(),fields:JSON.parse(el("ctripFields").value||"{}"),costPriority:JSON.parse(el("ctripCostPriority").value||"[]"),statusRules:JSON.parse(el("ctripStatusRules").value||"[]")};const r=await fetch("/api/integrations/ctrip-config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({config})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"保存失败");if(d.version)__pmsDbVersion=d.version;el("ctripConfigStatus").textContent="保存成功；刷新携程后台后扩展读取新规则";showToast("携程接口规则已保存","success");}catch(e){el("ctripConfigStatus").textContent="保存失败："+e.message;showToast("携程规则保存失败："+e.message,"error");}}
+function resetCtripInterfaceRules(){const el=id=>document.getElementById(id);el("ctripDetailPath").value="/restapi/soa2/27204/getOrderDetail";el("ctripListPath").value="orderList";el("ctripFields").value=JSON.stringify({orderId:["orderId","orderID","detail.orderID","detail.orderId"],formID:["formID","formId"],hotel:["hotel","hotelID","hotelId"],guestName:["clientName","guestName"],roomName:["roomName"],arrival:["arrival"],departure:["departure"],nights:["liveDays","nights"],quantity:["quantity"],statusType:["orderStatusType"],statusDesc:["orderStatusDesc"]},null,2);el("ctripCostPriority").value=JSON.stringify(["totalCost","orderRateInfo.costRateInfo.finalTotal","orderRoomPrices.costPrice*quantity","preTaxCost"],null,2);el("ctripStatusRules").value=JSON.stringify([{type:"CheckIn",descriptions:["已入住","已过离店日期"],result:"checked_in"},{type:"Canceled",descriptions:["已取消"],result:"cancelled"},{type:"",descriptions:["已确认","待入住","已接单"],result:"accepted"}],null,2);el("ctripConfigStatus").textContent="默认值已填入，请保存后生效";}
 async function loadTopbarShiftContext() {
   const badge = document.getElementById('topbarShiftBadge');
   if (!badge) return;
