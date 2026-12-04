@@ -193,6 +193,9 @@
 | `receipt_shift` | `receipt_shift TEXT NOT NULL DEFAULT ''` | 收款归属班次 |
 | `admin_adjustment_token` | `admin_adjustment_token TEXT NOT NULL DEFAULT ''` | 管理员调整授权令牌 |
 | `phone` | `phone TEXT NOT NULL DEFAULT ''` | 联系电话 |
+| `ota_platform` | `ota_platform TEXT NOT NULL DEFAULT ''` | OTA平台来源；仅平台订单入住/关联退款流水填写。 |
+| `ota_order_no` | `ota_order_no TEXT NOT NULL DEFAULT ''` | OTA平台订单号。 |
+| `ota_room_unit_id` | `ota_room_unit_id TEXT NOT NULL DEFAULT ''` | 对应 `online_order_rooms.id`；每个已办理入住的房间单元最多关联一条入住财务流水。 |
 
 ### `login_attempts`
 
