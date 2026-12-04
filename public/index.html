@@ -2436,7 +2436,7 @@ function syncRoleUi() {
   const badge = document.getElementById('topbarRoleBadge');
   const disp = document.getElementById('topbarUserDisplay');
   if (badge) {
-    badge.textContent = `${roleDisplayName(state.role)}权限`;
+    badge.textContent = roleDisplayName(state.role);
     badge.className = 'topbar-role-badge ' + (state.role === 'admin' ? 'topbar-role-admin' : state.role === 'director' ? 'topbar-role-director' : 'topbar-role-cashier');
   }
   if (disp) {
