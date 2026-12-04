@@ -5488,6 +5488,15 @@ async function settleCafeRental(cfId, action='return', overrideQty=null) {
   if(action==='return'){try{const data=await callPeripheralServerAction({action:'cafe_return',rentalId:cfId,qty:settleQty});if(data.remainingQty<=0)state.cafeRentals.splice(idx,1);else cf.qty=data.remainingQty;await refreshPeripheralServerState();showToast(`网吧 ${cf.machineNo}机已归还 ${settleQty} 件【${cf.periName}】`,'success');renderAll();}catch(e){showToast(e.message,'error');}}else openPeripheralDamageModal({mode:'cafe_rental',cfId:cf.id,qty:settleQty,periId:cf.periId,periName:cf.periName,sourceLabel:`网吧 ${cf.machineNo}机`,guestName:cf.guestName});
 }
 
+function getCafeRentalBusinessPeriod(rawTime) {
+  const value = String(rawTime || '');
+  const date = value.slice(0,10);
+  const hour = Number(value.slice(11,13));
+  if (hour < 9) { const d = new Date(date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate()-1); return {bizDate:d.toISOString().slice(0,10),shiftName:'夜班'}; }
+  if (hour >= 21) return {bizDate:date,shiftName:'夜班'};
+  return {bizDate:date,shiftName:'白班'};
+}
+
 // ==================== 4. 前台交接班 ====================
 function computeCurrentShiftSummary() {
   const businessDate = state.currentBusinessDate || SYS_TODAY_STR;
@@ -5496,11 +5505,9 @@ function computeCurrentShiftSummary() {
   const allCafeEvents = state.cafeRentalFinanceEvents || [];
   const cafeEvents = allCafeEvents.filter(e => e.bizDate === businessDate && e.shiftName === shiftName && !e.handoverId);
   const knownRentalIds = new Set(allCafeEvents.filter(e => ['rental_posted','legacy_rental_posted'].includes(e.eventKind)).map(e => e.rentalId));
-  const legacyRentals = (state.cafeRentals || []).filter(c => !knownRentalIds.has(c.id) && String(c.rentTime || '').slice(0,10) === businessDate).map(c => {
-    const hm = String(c.rentTime || '').slice(11,13);
-    const assignedShift = Number(hm) >= 21 || Number(hm) < 9 ? '夜班' : '白班';
-    const assignedDate = Number(hm) < 9 ? new Date(Date.parse(businessDate + 'T00:00:00Z') - 86400000).toISOString().slice(0,10) : businessDate;
-    return assignedDate === businessDate && assignedShift === shiftName ? { eventId:'legacy-active:'+c.id,rentalId:c.id,eventKind:'legacy_rental_posted',amount:Number(c.rentFee||0),deposit:Number(c.deposit||0),channel:c.channel,bizDate:businessDate,shiftName,createdAt:c.rentTime,guestName:c.guestName,machineNo:c.machineNo,periName:c.periName,qty:c.qty,operator:c.operator||'' } : null;
+  const legacyRentals = (state.cafeRentals || []).filter(c => !knownRentalIds.has(c.id)).map(c => {
+    const period = getCafeRentalBusinessPeriod(c.rentTime);
+    return period.bizDate === businessDate && period.shiftName === shiftName ? { eventId:'legacy-active:'+c.id,rentalId:c.id,eventKind:'legacy_rental_posted',amount:Number(c.rentFee||0),deposit:Number(c.deposit||0),channel:c.channel,bizDate:period.bizDate,shiftName:period.shiftName,createdAt:c.rentTime,guestName:c.guestName,machineNo:c.machineNo,periName:c.periName,qty:c.qty,operator:c.operator||'' } : null;
   }).filter(Boolean);
   const cafeRows = cafeEvents.concat(legacyRentals);
   const offlineNet = shiftLedgers.filter(l => l.payMode === 'offline').reduce((sum,l) => sum + Number(l.fee||0),0) + cafeRows.reduce((sum,e) => sum + Number(e.amount||0),0);
