@@ -15,11 +15,12 @@ async function getShiftSummary(db, shift) {
   const isNight = shift.shift_name === "夜班";
   const from = isNight ? `${shift.business_date} 21:00:00` : `${shift.business_date} 09:00:00`;
   const to = isNight ? `${nextDate} 09:00:00` : `${shift.business_date} 21:00:00`;
-  const [ledgerRows, cashRows, channelRows, depositBalanceRow, cafeEventRows, legacyCafeRows] = await Promise.all([
+  const [ledgerRows, cashRows, channelRows, depositBalanceRow, cafeHeldDepositRow, cafeEventRows, legacyCafeRows] = await Promise.all([
     db.prepare("SELECT id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,fee,deposit,cashier,locked FROM ledger_records WHERE biz_date=?1 AND shift=?2 AND locked=0 ORDER BY biz_time,id").bind(shift.business_date, shift.shift_name).all(),
     db.prepare("SELECT channel,fee FROM ledger_records WHERE receipt_biz_date=?1 AND receipt_shift=?2 AND pay_mode='offline' AND fee<>0 AND locked=0").bind(shift.business_date, shift.shift_name).all(),
     db.prepare("SELECT name FROM payment_channels WHERE channel_type='offline' ORDER BY sort_order,name").all(),
     db.prepare("SELECT COALESCE(SUM(CASE WHEN json_valid(stay_json) THEN CAST(json_extract(stay_json,'$.deposit') AS REAL) ELSE 0 END),0) AS total FROM rooms WHERE status IN ('occupied','reserved') AND stay_json IS NOT NULL").first(),
+    db.prepare("SELECT COALESCE(SUM(deposit),0) AS total FROM cafe_rentals").first(),
     db.prepare("SELECT event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id,guest_name,machine_no,peri_name,qty,operator FROM cafe_rental_finance_events WHERE biz_date=?1 AND shift_name=?2 AND handover_id='' ORDER BY created_at,event_id").bind(shift.business_date, shift.shift_name).all(),
     db.prepare(`SELECT cr.id,cr.guest_name,cr.machine_no,cr.peri_name,cr.qty,cr.operator,cr.rent_time,cr.rent_fee,cr.deposit,cr.channel FROM cafe_rentals cr
       WHERE cr.rent_time>=?1 AND cr.rent_time<?2
@@ -41,7 +42,7 @@ async function getShiftSummary(db, shift) {
   const ledgerDepositNet = money(ledgers.reduce((s, x) => s + Number(x.deposit || 0), 0));
   const cafeDepositNet = money(cafeEvents.reduce((s, x) => s + Number(x.deposit || 0), 0) + legacyCafeRentals.reduce((s, x) => s + Number(x.deposit || 0), 0));
   const depositNet = money(ledgerDepositNet + cafeDepositNet);
-  const depositHeldBalance = money(Number(depositBalanceRow?.total || 0));
+  const depositHeldBalance = money(Number(depositBalanceRow?.total || 0) + Number(cafeHeldDepositRow?.total || 0));
   const offlineNet = sumMap(pmsByChannel);
   return {
     ledgers, cafeEvents, pmsByChannel, offlineNet, onlineTotal, depositNet, depositHeldBalance,
