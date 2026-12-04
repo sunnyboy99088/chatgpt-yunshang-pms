@@ -43,12 +43,25 @@ function normalize(raw, now) {
   const orderNo = String(raw?.orderId ?? raw?.orderNo ?? raw?.order_no ?? "").trim();
   if (!orderNo) return null;
   const orderType = String(raw?.orderType ?? raw?.orderTypeCode ?? "").trim().toUpperCase();
-  const statusText = `${raw?.orderStatusType ?? ""} ${raw?.orderStatusDesc ?? ""} ${raw?.orderTypeDesc ?? ""}`;
-  const refunded = /refund|退款/i.test(statusText);
-  const canceled = !refunded && (orderType === "C" || /cancel|取消|作废/i.test(statusText));
-  const checkedIn = /checked.?in|已入住|已到店|已办理入住|入住完成/i.test(statusText);
-  // 携程枚举尚未取得足够样本；只识别明确文本，其他值保留为unknown，避免猜测。 
-  const accepted = /accept|确认|已接单|待入住/i.test(statusText);
+  const statusType = String(raw?.orderStatusType ?? "").trim().toLowerCase();
+  const statusDesc = String(raw?.orderStatusDesc ?? "").trim();
+  const orderTypeDesc = String(raw?.orderTypeDesc ?? "").trim();
+  const statusText = `${statusType} ${statusDesc} ${orderTypeDesc}`;
+  // 携程状态必须联合判断类型与描述，不能单独依赖 orderStatus 数字。
+  // CheckIn +「已入住」或「已过离店日期」均属于入住类平台订单；
+  // 「已过离店日期」通常是前台未及时在携程后台确认入住，不是取消。
+  const canceled =
+    statusType === "canceled" ||
+    /已取消|取消\s*[-—]?\s*过时|作废|cancel(?:ed|led)?/i.test(statusDesc) ||
+    (orderType === "C" && /取消|cancel/i.test(orderTypeDesc));
+  const checkedIn =
+    !canceled &&
+    (statusType === "checkin" &&
+      /已入住|已过离店日期/.test(statusDesc) ||
+      /已入住|已过离店日期/.test(statusDesc));
+  const accepted =
+    !canceled && !checkedIn &&
+    /已确认|待入住|已接单|确认成功|accepted/i.test(statusText);
   const arrival = dateOnly(raw?.arrival ?? raw?.checkInDate);
   const departure = dateOnly(raw?.departure ?? raw?.checkOutDate);
   const quantity = Math.min(100, Math.max(1, parseInt(raw?.quantity ?? raw?.roomQuantity ?? 1,10) || 1));
@@ -69,8 +82,8 @@ function normalize(raw, now) {
     (dailyCost > 0 ? dailyCost : 0)
   );
   return {
-    order_no: orderNo, platform: "携程", status: (canceled || refunded) ? 1 : (checkedIn ? 2 : (accepted ? 0 : 4)),
-    platform_status: refunded ? "refunded" : (canceled ? "cancelled" : (checkedIn ? "checked_in" : (accepted ? "accepted" : "unknown"))),
+    order_no: orderNo, platform: "携程", status: canceled ? 1 : (checkedIn ? 2 : (accepted ? 0 : 4)),
+    platform_status: canceled ? "cancelled" : (checkedIn ? "checked_in" : (accepted ? "accepted" : "unknown")),
     platform_status_raw: [raw?.orderType,raw?.orderTypeDesc,raw?.orderStatusType,raw?.orderStatusDesc].map(v=>v==null?"":String(v)).join("|"),
     platform_raw_json: JSON.stringify(raw),
     guest_name: String(raw?.clientName ?? raw?.guestName ?? raw?.guest_name ?? "").trim(),
