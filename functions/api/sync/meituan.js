@@ -80,25 +80,34 @@ function calcDays(raw, checkInDate, checkOutDate) {
 function mapRawStatusToCode(rawStatus, rawLabel, rawCheckInStatus, rawAppointmentStatus) {
   const s = String(rawStatus ?? "").trim().toUpperCase();
   const label = String(rawLabel || "").trim();
-  const checkInStatus = String(rawCheckInStatus ?? "").trim().toUpperCase();
-  const appointmentStatus = String(rawAppointmentStatus ?? "").trim().toUpperCase();
+  const checkInStatus = String(rawCheckInStatus ?? "").trim();
+  const appointmentStatus = String(rawAppointmentStatus ?? "").trim();
 
-  // 取消/退款优先判定；已入住/已消费订单也不能再进入PMS待入住列表。
+  // online_orders.status：0=已接单待入住；1=已取消；2=已入住/已消费；
+  // 3=新订单未接单；4=接口状态未知（保守禁止核销）。
   if (
     s === "CANCELED" || s === "CANCELLED" || s === "REFUNDED" ||
+    appointmentStatus === "1070" || checkInStatus === "8" ||
     label.includes("取消") || label.includes("退款")
   ) return 1;
 
-  // 美团订单接口：CONSUMED、checkInStatus=4、appointmentStatus=1110 表示已入住/已消费。
   if (
     s === "CONSUMED" || s === "CHECKED_IN" || s === "CHECKIN" ||
     checkInStatus === "4" || appointmentStatus === "1110" ||
     label.includes("已入住") || label.includes("已入住房") || label.includes("已消费")
-  ) return 1;
+  ) return 2;
 
-  // 保留接口明确提供的数字状态；其他待处理状态均作为未入住。
-  if (/^\\d+$/.test(s)) return Number(s) === 1 ? 1 : 0;
-  return 0;
+  if (
+    s === "NEW_ORDER" || appointmentStatus === "1020" || checkInStatus === "1" ||
+    label.includes("新订") || label.includes("待接单") || label.includes("未接单")
+  ) return 3;
+
+  if (
+    s === "ACCEPTED" || appointmentStatus === "1050" || checkInStatus === "2"
+  ) return 0;
+
+  // 不认识的状态不能误当成可核销订单。
+  return 4;
 }
 
 function extractGuestName(raw) {
@@ -214,11 +223,13 @@ export async function onRequestPost({ request, env }) {
       return jsonResponse({ ok: false, error: "密钥校验失败 (401)" }, 401, corsHeaders);
     }
 
-    const rawList = (Array.isArray(body?.results)
-      ? body.results
-      : Array.isArray(body?.orders)
-      ? body.orders
-      : []).slice(0, 10);
+    // 同时兼容扩展直接发送 results，以及把美团原始响应整体发送的 data.results。
+    const payload = body?.data && typeof body.data === "object" ? body.data : body;
+    const rawList = Array.isArray(payload?.results)
+      ? payload.results
+      : Array.isArray(payload?.orders)
+      ? payload.orders
+      : [];
 
     const nowStr = formatBeijingTime(new Date());
     const rows = rawList
@@ -242,10 +253,7 @@ export async function onRequestPost({ request, env }) {
         ?18, ?19
       )
       ON CONFLICT(order_no) DO UPDATE SET
-        status = CASE
-          WHEN excluded.status = 1 THEN 1
-          ELSE online_orders.status
-        END,
+        status = excluded.status,
         guest_name = CASE
           WHEN excluded.guest_name != '' THEN excluded.guest_name
           ELSE online_orders.guest_name
