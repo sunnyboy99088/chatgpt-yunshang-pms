@@ -942,7 +942,12 @@
   .topbar-clock{display:flex;flex-direction:column;gap:1px;padding:3px 12px;border-left:1px solid #E2E8F0;min-width:104px}
   .topbar-clock strong{font-variant-numeric:tabular-nums;font-size:13px;line-height:1.35;letter-spacing:.025em;color:#334155;font-weight:400}
   .topbar-user{display:flex;align-items:center;gap:10px;padding-left:10px;border-left:1px solid #E2E8F0}
-  .topbar-user-info{display:flex;align-items:center;gap:7px}
+  .topbar-user-info{display:flex;align-items:center;gap:8px}
+  .topbar-role-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid transparent;border-radius:999px;font-size:11px;font-weight:650;line-height:1.2;white-space:nowrap;letter-spacing:.01em}
+  .topbar-role-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 2px rgba(255,255,255,.72)}
+  .topbar-role-cashier{color:#2563EB;background:#EFF6FF;border-color:#BFDBFE}
+  .topbar-role-director{color:#B45309;background:#FFFBEB;border-color:#FDE68A}
+  .topbar-role-admin{color:#6D28D9;background:#F5F3FF;border-color:#DDD6FE}
   .topbar-user-info>strong{font-size:12.5px;color:#0F172A;white-space:nowrap}
   .topbar-action{height:34px;padding:0 11px;gap:7px;border:1px solid #DCE3EF;background:#fff;color:#475569;border-radius:9px;font-size:12px;font-weight:600;white-space:nowrap}
   .topbar-action:hover{background:#EEF2FF;border-color:#C7D2FE;color:#4338CA}
@@ -2432,7 +2437,7 @@ function syncRoleUi() {
   const disp = document.getElementById('topbarUserDisplay');
   if (badge) {
     badge.textContent = `${roleDisplayName(state.role)}权限`;
-    badge.className = state.role === 'admin' ? 'badge badge-overdue' : state.role === 'director' ? 'badge badge-soon' : 'badge badge-occupied';
+    badge.className = 'topbar-role-badge ' + (state.role === 'admin' ? 'topbar-role-admin' : state.role === 'director' ? 'topbar-role-director' : 'topbar-role-cashier');
   }
   if (disp) {
     disp.textContent = state.currentUserLabel || '未登录';
