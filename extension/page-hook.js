@@ -1,32 +1,63 @@
 (() => {
   if (window.__YSPMS_OTA_HOOK__) return;
   window.__YSPMS_OTA_HOOK__ = true;
-  const lastRequest = { meituan: null, ctrip: null };
-  const pageIsMeituan = /(^|\.)meituan\.com$/i.test(location.hostname);
 
-  const platformForUrl = (url) => {
+  const lastRequest = { meituan: null, ctrip: null };
+  let ctripDetailTemplate = null;
+  let lastKnownHotelId = "";
+  const ctripDetailQueue = [];
+  const ctripQueued = new Set();
+  const ctripCompleted = new Map();
+  let ctripDetailRunning = false;
+  const pageIsMeituan = /(^|\\.)meituan\\.com$/i.test(location.hostname);
+  const DETAIL_PATH = "/restapi/soa2/27204/getOrderDetail";
+
+  const platformForUrl = url => {
     try {
       const u = new URL(url, location.href);
       if (u.hostname === "ebooking.ctrip.com") return "ctrip";
-      if (pageIsMeituan) return "meituan";
-      if (/meituan\.com$/.test(u.hostname)) return "meituan";
+      if (pageIsMeituan || /meituan\\.com$/.test(u.hostname)) return "meituan";
     } catch {}
     return "";
   };
-  const sanitize = (platform, list) => {
+  const isCtripDetailUrl = url => {
+    try { return new URL(url, location.href).pathname.includes(DETAIL_PATH); } catch { return false; }
+  };
+  const ctripList = data => Array.isArray(data?.orderList) ? data.orderList
+    : Array.isArray(data?.data?.orderList) ? data.data.orderList
+    : Array.isArray(data?.orders) ? data.orders : null;
+  const ctripDetail = data => data?.detail || data?.data?.detail || null;
+  const ctripCost = detail => {
+    const direct = Number(detail?.totalCost);
+    if (Number.isFinite(direct) && direct >= 0 && detail?.totalCost != null && detail.totalCost !== "") return direct;
+    const finalTotal = Number(detail?.orderRateInfo?.costRateInfo?.finalTotal);
+    if (Number.isFinite(finalTotal) && finalTotal >= 0 && detail?.orderRateInfo?.costRateInfo?.finalTotal != null) return finalTotal;
+    if (Array.isArray(detail?.orderRoomPrices)) {
+      const sum = detail.orderRoomPrices.reduce((total, item) => {
+        const cost = Number(item?.costPrice);
+        const quantity = Math.max(1, Number(item?.quantity) || 1);
+        return total + (Number.isFinite(cost) && cost >= 0 ? cost * quantity : 0);
+      }, 0);
+      if (sum > 0) return sum;
+    }
+    const preTax = Number(detail?.preTaxCost);
+    return Number.isFinite(preTax) && preTax >= 0 && detail?.preTaxCost != null ? preTax : undefined;
+  };
+  const sanitize = (platform, list, verifiedDetail = false) => {
     if (!Array.isArray(list)) return [];
     if (platform === "ctrip") {
       return list.map(o => ({
-        orderId: o.orderId,
+        orderId: o.orderId ?? o.orderID,
+        formID: o.formID ?? o.formId,
+        hotel: o.hotel ?? o.hotelID ?? o.hotelId,
         clientName: o.clientName,
         roomName: o.roomName,
         quantity: o.quantity,
         arrival: o.arrival,
         departure: o.departure,
-        liveDays: o.liveDays,
-        totalCostPrice: o.totalCostPrice ?? o.amount ?? o.totalCost ?? o.preTaxCost ??
-          o.orderRateInfo?.costRateInfo?.finalTotal ??
-          (Array.isArray(o.orderRoomPrices) ? o.orderRoomPrices.reduce((sum, p) => sum + (Number(p?.costPrice) || 0) * Math.max(1, Number(p?.quantity) || 1), 0) : undefined),
+        liveDays: o.liveDays ?? o.nights,
+        totalCostPrice: verifiedDetail ? ctripCost(o) : (o.totalCostPrice != null ? Number(o.totalCostPrice) : undefined),
+        _detailVerified: verifiedDetail,
         orderStatusType: o.orderStatusType,
         orderStatusDesc: o.orderStatusDesc,
         orderType: o.orderType,
@@ -51,44 +82,37 @@
   };
   const extract = (platform, data) => {
     if (platform === "ctrip") {
-      const list = Array.isArray(data?.orderList) ? data.orderList : Array.isArray(data?.data?.orderList) ? data.data.orderList : null;
-      if (list) return { platform, orders: sanitize(platform, list), total: Number(data?.total ?? data?.data?.total ?? 0) };
-      const detail = data?.detail;
+      const list = ctripList(data);
+      if (list) return { platform, kind: "list", orders: sanitize(platform, list), total: Number(data?.total ?? data?.data?.total ?? list.length) };
+      const detail = ctripDetail(data);
       if (detail && (detail.orderID != null || detail.orderId != null) &&
           (Array.isArray(detail.orderRoomPrices) || detail.totalCost != null || detail.preTaxCost != null)) {
-        const normalizedDetail = {
-          ...detail,
-          orderId: detail.orderID ?? detail.orderId,
-          totalCostPrice: detail.totalCost ?? detail.preTaxCost ??
-            detail.orderRateInfo?.costRateInfo?.finalTotal ??
-            (Array.isArray(detail.orderRoomPrices) ? detail.orderRoomPrices.reduce((sum, p) => sum + (Number(p?.costPrice) || 0) * Math.max(1, Number(p?.quantity) || 1), 0) : undefined)
-        };
-        return { platform, orders: sanitize(platform, [normalizedDetail]), total: 1 };
+        return { platform, kind: "detail", orders: sanitize(platform, [detail], true), total: 1 };
       }
-    } else {
-      const looksLikeOrder = value => value && typeof value === "object" &&
-        (value.orderId != null || value.orderNo != null) &&
-        (value.checkInDateString != null || value.checkOutDateString != null || value.roomName != null);
-      const findList = (value, depth = 0) => {
-        if (!value || typeof value !== "object" || depth > 6) return null;
-        if (Array.isArray(value)) return value.length && value.some(looksLikeOrder) ? value : null;
-        for (const key of ["results", "orderList", "list", "records", "items", "data", "result"]) {
-          if (Object.prototype.hasOwnProperty.call(value, key)) {
-            const found = findList(value[key], depth + 1);
-            if (found) return found;
-          }
-        }
-        return null;
-      };
-      const list = findList(data);
-      if (list) return { platform, orders: sanitize(platform, list), total: Number(data?.data?.total ?? data?.total ?? data?.totalCount ?? list.length) };
+      return null;
     }
-    return null;
+    const looksLikeOrder = value => value && typeof value === "object" &&
+      (value.orderId != null || value.orderNo != null) &&
+      (value.checkInDateString != null || value.checkOutDateString != null || value.roomName != null);
+    const findList = (value, depth = 0) => {
+      if (!value || typeof value !== "object" || depth > 6) return null;
+      if (Array.isArray(value)) return value.length && value.some(looksLikeOrder) ? value : null;
+      for (const key of ["results", "orderList", "list", "records", "items", "data", "result"]) {
+        if (Object.prototype.hasOwnProperty.call(value, key)) {
+          const found = findList(value[key], depth + 1);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+    const list = findList(data);
+    return list ? { platform, kind: "list", orders: sanitize(platform, list), total: Number(data?.data?.total ?? data?.total ?? data?.totalCount ?? list.length) } : null;
   };
   const emit = (platform, data) => {
     const payload = extract(platform, data);
     if (!payload) return;
     window.postMessage({ source: "YSPMS_OTA_CAPTURE", payload: { ...payload, capturedAt: Date.now() } }, "*");
+    if (platform === "ctrip" && payload.kind === "list") queueCtripDetails(ctripList(data));
   };
   const captureRequest = async (platform, input, init) => {
     try {
@@ -103,20 +127,80 @@
       let body = typeof init?.body === "string" ? init.body : "";
       if (!body && request && method !== "GET" && method !== "HEAD") body = await request.clone().text();
       return { url, method, headers, body, at: Date.now() };
+    } catch { return null; }
+  };
+  const rememberDetailTemplate = req => {
+    if (!req || !isCtripDetailUrl(req.url) || !req.body) return;
+    try {
+      const parsed = JSON.parse(req.body);
+      if (!parsed || typeof parsed !== "object" || !parsed.orderId || !parsed.formID || !parsed.hotel) return;
+      ctripDetailTemplate = { ...req, bodyObject: parsed };
+      lastKnownHotelId = String(parsed.hotel);
     } catch {}
+  };
+  const queueCtripDetails = list => {
+    if (!Array.isArray(list) || !ctripDetailTemplate) return;
+    for (const item of list) {
+      const orderId = String(item?.orderId ?? item?.orderID ?? "").trim();
+      const formID = item?.formID ?? item?.formId;
+      const hotel = item?.hotel ?? item?.hotelID ?? item?.hotelId ?? lastKnownHotelId;
+      if (!orderId || formID == null || hotel == null) continue;
+      if (orderId === String(ctripDetailTemplate.bodyObject.orderId)) continue;
+      const doneAt = ctripCompleted.get(orderId) || 0;
+      if (Date.now() - doneAt < 6 * 60 * 60 * 1000 || ctripQueued.has(orderId)) continue;
+      ctripQueued.add(orderId);
+      ctripDetailQueue.push({ orderId, formID, hotel });
+    }
+    runCtripDetailQueue();
+  };
+  const runCtripDetailQueue = async () => {
+    if (ctripDetailRunning || !ctripDetailTemplate) return;
+    ctripDetailRunning = true;
+    try {
+      while (ctripDetailQueue.length) {
+        const item = ctripDetailQueue.shift();
+        try {
+          const template = ctripDetailTemplate;
+          const body = { ...template.bodyObject, orderId: item.orderId, formID: item.formID, hotel: item.hotel };
+          const headers = { ...template.headers };
+          if (!Object.keys(headers).some(k => k.toLowerCase() === "content-type")) headers["Content-Type"] = "application/json";
+          const response = await originalFetch(template.url, {
+            method: template.method,
+            headers,
+            body: template.method === "GET" || template.method === "HEAD" ? undefined : JSON.stringify(body),
+            credentials: "include",
+            cache: "no-store"
+          });
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          const data = await response.json();
+          const detail = ctripDetail(data);
+          if (!detail || String(detail.orderID ?? detail.orderId ?? "") !== item.orderId) throw new Error("详情响应订单号不匹配");
+          ctripCompleted.set(item.orderId, Date.now());
+          emit("ctrip", data);
+        } catch (error) {
+          window.postMessage({ source: "YSPMS_OTA_REFRESH_ERROR", platform: "ctrip", message: "携程订单详情自动补全失败：" + String(error?.message || error) }, "*");
+        } finally {
+          ctripQueued.delete(item.orderId);
+        }
+        await new Promise(resolve => setTimeout(resolve, 350));
+      }
+    } finally {
+      ctripDetailRunning = false;
+    }
   };
 
   const originalFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
-    const platform = platformForUrl(input instanceof Request ? input.url : input);
+    const url = input instanceof Request ? input.url : String(input);
+    const platform = platformForUrl(url);
     const captured = platform ? await captureRequest(platform, input, init) : null;
+    if (platform === "ctrip" && isCtripDetailUrl(url)) rememberDetailTemplate(captured);
     const response = await originalFetch(input, init);
-    if (platform) {
-      response.clone().json().then(data => {
-        if (extract(platform, data)) lastRequest[platform] = captured;
-        emit(platform, data);
-      }).catch(() => {});
-    }
+    if (platform) response.clone().json().then(data => {
+      const payload = extract(platform, data);
+      if (payload?.kind === "list") lastRequest[platform] = captured;
+      emit(platform, data);
+    }).catch(() => {});
     return response;
   };
 
@@ -136,10 +220,12 @@
       const req = this.__yspmsReq;
       req.body = typeof body === "string" ? body : "";
       req.at = Date.now();
+      if (req.platform === "ctrip" && isCtripDetailUrl(req.url)) rememberDetailTemplate(req);
       this.addEventListener("load", () => {
         try {
-          const data = this.responseType === 'json' ? this.response : JSON.parse(this.responseText);
-          if (extract(req.platform, data)) lastRequest[req.platform] = req;
+          const data = this.responseType === "json" ? this.response : JSON.parse(this.responseText);
+          const payload = extract(req.platform, data);
+          if (payload?.kind === "list") lastRequest[req.platform] = req;
           emit(req.platform, data);
         } catch {}
       }, { once: true });
