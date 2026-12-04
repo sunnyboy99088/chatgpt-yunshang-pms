@@ -23,7 +23,7 @@ export async function onRequestPost(context){
   if(action==="create"){
    if(!isSuperAdmin(user))return fail("仅超级管理员可创建员工账号",403);
    const username=String(b.username||"").trim(),displayName=String(b.displayName||"").trim(),password=String(b.password||"");
-   const role=user.role==="director"?"cashier":(["cashier","director","admin"].includes(b.role)?b.role:"cashier");
+   const role=["cashier","director","admin"].includes(b.role)?b.role:"cashier";
    if(!username||!displayName||password.length<6)return fail("账号、姓名不能为空，初始密码至少6位");
    if(await db.prepare("SELECT id FROM users WHERE username=?1").bind(username).first())return fail("登录账号已存在");
    const salt=generateRandomHex(16),hash=await hashPassword(password,salt),id="u_"+crypto.randomUUID();
