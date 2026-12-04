@@ -3331,34 +3331,43 @@ async function cancelReservation(roomId) {
 }
 
 // ==================== 酒店预订管理 ====================
-function ensureOtaOrderInfoBox(selectId, boxId) {
+function renderOtaOrderInfo(selectId, tooltipId, order) {
   const select = document.getElementById(selectId);
-  if (!select) return null;
-  let box = document.getElementById(boxId);
-  if (!box) {
-    box = document.createElement('div');
-    box.id = boxId;
-    box.style.cssText = 'display:none;margin-top:8px;padding:10px 12px;border:1px solid #E2E8F0;border-radius:10px;background:#F8FAFC;font-size:12px;line-height:1.8;color:#475569;overflow-wrap:anywhere;';
-    select.insertAdjacentElement('afterend', box);
+  if (!select) return;
+  let tip = document.getElementById(tooltipId);
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.id = tooltipId;
+    tip.style.cssText = 'display:none;position:fixed;z-index:100000;max-width:min(360px,calc(100vw - 24px));padding:10px 13px;border:1px solid #CBD5E1;border-radius:10px;background:#FFFFFF;color:#334155;box-shadow:0 8px 28px rgba(15,23,42,.18);font-size:12px;line-height:1.8;pointer-events:none;white-space:normal;overflow-wrap:anywhere;';
+    document.body.appendChild(tip);
   }
-  return box;
-}
-function renderOtaOrderInfo(selectId, boxId, order) {
-  const box = ensureOtaOrderInfoBox(selectId, boxId);
-  if (!box) return;
-  if (!order) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  const current = order || state.onlineOrders.find(o => o.orderNo === select.value);
+  if (!current) { tip.style.display = 'none'; return; }
   const esc = value => String(value ?? '—').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-  const booked = Math.max(1, Number(order.bookedRooms) || 1);
-  const registered = getOtaPmsRegisteredRooms(order);
-  box.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:4px 14px;">
-    <span><b>客人：</b>${esc(order.guestName || '未提供姓名')}</span>
-    <span><b>订单号：</b>${esc(order.orderNo)}</span>
-    <span><b>入住：</b>${esc(order.platformStayRange || '日期未提供')}</span>
-    <span><b>房间：</b>${Math.max(0,booked-registered)}/${booked}间待办理</span>
-    <span><b>平台：</b>${esc(getOtaPlatformStatusLabel(order))}</span>
-    <span><b>PMS：</b>${esc(getOtaPmsStatusLabel(order))}</span>
-  </div>`;
-  box.style.display = 'block';
+  const roomType = current.roomTypeHint || current.roomType || '未提供';
+  tip.innerHTML = `<div><b>预订房型：</b>${esc(roomType)}</div>
+    <div><b>入离日期：</b>${esc(current.platformStayRange || '未提供')}</div>
+    <div><b>平台：</b>${esc(getOtaPlatformStatusLabel(current))}</div>
+    <div><b>PMS：</b>${esc(getOtaPmsStatusLabel(current))}</div>`;
+  const show = event => {
+    const rect = select.getBoundingClientRect();
+    const x = event && Number.isFinite(event.clientX) && event.clientX > 0 ? event.clientX : rect.left;
+    const y = event && Number.isFinite(event.clientY) && event.clientY > 0 ? event.clientY : rect.top;
+    tip.style.display = 'block';
+    const width = tip.offsetWidth, height = tip.offsetHeight;
+    tip.style.left = Math.max(12, Math.min(window.innerWidth-width-12, x+12)) + 'px';
+    tip.style.top = Math.max(12, Math.min(window.innerHeight-height-12, y-height-12)) + 'px';
+  };
+  if (!select.dataset.otaTooltipBound) {
+    select.addEventListener('mouseenter', show);
+    select.addEventListener('mousemove', show);
+    select.addEventListener('focus', show);
+    select.addEventListener('change', () => renderOtaOrderInfo(selectId, tooltipId));
+    select.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+    select.addEventListener('blur', () => { tip.style.display = 'none'; });
+    select.dataset.otaTooltipBound = '1';
+  }
+  if (select.matches(':hover') || document.activeElement === select) show();
 }
 
 // 下拉列表精简显示；选中订单后在下方查看完整信息。
@@ -3562,7 +3571,9 @@ function onResOnlinePlatformChange() {
     const booked = Math.max(1, Number(o.bookedRooms) || 1);
     const remaining = Math.max(0, booked - getOtaPmsRegisteredRooms(o));
     const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-    return `<option value="${esc(o.orderNo)}">${esc(o.guestName || '未提供姓名')} · ${date === '日期待定' ? date : date.slice(5).replace('-', '月') + '日入住'} · ${remaining}/${booked}间</option>`;
+    const roomType = String(o.roomTypeHint || o.roomType || '房型未注明').trim();
+    const tooltip = `预订房型：${roomType}；入离日期：${o.platformStayRange || '未提供'}；平台：${getOtaPlatformStatusLabel(o)}；PMS：${getOtaPmsStatusLabel(o)}`;
+    return `<option value="${esc(o.orderNo)}" title="${esc(tooltip)}">${esc(o.guestName || '未提供姓名')} · ${date === '日期待定' ? date : date.slice(5).replace('-', '月') + '日入住'} · ${remaining}/${booked}间 · ${esc(roomType)}</option>`;
   }).join('');
   if (btn) btn.disabled = false;
   onSelectResOnlineOrder();
@@ -3825,7 +3836,9 @@ function onOnlinePlatformChange() {
     const reservedElsewhere = Boolean(o.reservedRoom && o.reservedRoom !== currentRoomId);
     const blocked = !canRedeemFromPms(o) || reservedElsewhere;
     const style = future ? ' style="background:#FFF1D6;color:#B45309;font-weight:600;"' : '';
-    return `<option value="${esc(o.orderNo)}"${blocked ? ' disabled' : ''}${style}>${esc(name)} · ${checkInDate ? checkInDate.slice(5).replace('-', '月') + '日入住' : '日期待定'} · ${remaining}/${booked}间</option>`;
+    const roomType = String(o.roomTypeHint || o.roomType || '房型未注明').trim();
+    const tooltip = `预订房型：${roomType}；入离日期：${dateRange || '未提供'}；平台：${getOtaPlatformStatusLabel(o)}；PMS：${getOtaPmsStatusLabel(o)}`;
+    return `<option value="${esc(o.orderNo)}" title="${esc(tooltip)}"${blocked ? ' disabled' : ''}${style}>${esc(name)} · ${checkInDate ? checkInDate.slice(5).replace('-', '月') + '日入住' : '日期待定'} · ${remaining}/${booked}间 · ${esc(roomType)}</option>`;
   }).join('');
   if (state.modalCtx.ciPresetOrderNo && orders.some(o => o.orderNo === state.modalCtx.ciPresetOrderNo)) {
     sel.value = state.modalCtx.ciPresetOrderNo;
@@ -4453,7 +4466,9 @@ function onExtOnlinePlatformChange() {
     const booked = Math.max(1, Number(o.bookedRooms) || 1);
     const remaining = Math.max(0, booked - getOtaPmsRegisteredRooms(o));
     const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-    return `<option value="${esc(o.orderNo)}">${esc(o.guestName || '未提供姓名')} · ${date === '日期待定' ? date : date.slice(5).replace('-', '月') + '日入住'} · ${remaining}/${booked}间</option>`;
+    const roomType = String(o.roomTypeHint || o.roomType || '房型未注明').trim();
+    const tooltip = `预订房型：${roomType}；入离日期：${o.platformStayRange || '未提供'}；平台：${getOtaPlatformStatusLabel(o)}；PMS：${getOtaPmsStatusLabel(o)}`;
+    return `<option value="${esc(o.orderNo)}" title="${esc(tooltip)}">${esc(o.guestName || '未提供姓名')} · ${date === '日期待定' ? date : date.slice(5).replace('-', '月') + '日入住'} · ${remaining}/${booked}间 · ${esc(roomType)}</option>`;
   }).join('');
   if (warnBox) warnBox.style.display = 'none';
   if (submitBtn) submitBtn.disabled = false;
