@@ -56,7 +56,7 @@
         arrival: o.arrival,
         departure: o.departure,
         liveDays: o.liveDays ?? o.nights,
-        totalCostPrice: verifiedDetail ? ctripCost(o) : (o.totalCostPrice != null ? Number(o.totalCostPrice) : undefined),
+        totalCostPrice: verifiedDetail ? ctripCost(o) : undefined,
         _detailVerified: verifiedDetail,
         orderStatusType: o.orderStatusType,
         orderStatusDesc: o.orderStatusDesc,
