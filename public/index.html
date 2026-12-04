@@ -497,8 +497,7 @@
   .badge-free { background: #ECFDF5; color: #059669; }
   .badge-reserved { background: #E0F2FE; color: #0369A1; }
   .badge-occupied { background: #EEF2FF; color: #4F46E5; }
-  .badge-soon { background: #FEF3C7; color: #B45309; }
-  .badge-overdue { background: #FEE2E2; color: #DC2626; }
+  .badge-soon { background: #FEF3C7; color: #B45309; }  .badge-overdue { background: #FEE2E2; color: #DC2626; }
   .badge-cleaning { background: #F1F5F9; color: #475569; }
   .badge-repair { background: #FFF7ED; color: #C2410C; }
 
@@ -997,8 +996,7 @@
 <div class="toast-wrap" id="toastWrap"></div>
 
 <!-- 外设图片悬停/点击放大预览浮层 -->
-<div class="peri-zoom-popover" id="periZoomPopover">
-  <div class="peri-zoom-stage" id="periZoomStage"></div>
+<div class="peri-zoom-popover" id="periZoomPopover">  <div class="peri-zoom-stage" id="periZoomStage"></div>
   <div class="peri-zoom-caption" id="periZoomCaption"></div>
 </div>
 
@@ -1497,8 +1495,7 @@
 
 <!-- ==================== 弹窗5：独立【续住办理】弹窗 ==================== -->
 <div class="modal-backdrop" id="extendModal">
-  <div class="modal-box">
-    <div class="modal-header">
+  <div class="modal-box">    <div class="modal-header">
       <span id="extTitle">续住办理</span>
       <button class="modal-close" onclick="closeModal('extendModal')">×</button>
     </div>
@@ -1997,8 +1994,7 @@
   const apply = root => {
     if (!root || !root.querySelectorAll) return;
     if (root.matches && root.matches('input, textarea')) applyOne(root);
-    root.querySelectorAll('input, textarea').forEach(applyOne);
-    if (root.matches && root.matches('form')) root.setAttribute('autocomplete', 'off');
+    root.querySelectorAll('input, textarea').forEach(applyOne);    if (root.matches && root.matches('form')) root.setAttribute('autocomplete', 'off');
     root.querySelectorAll('form').forEach(form => form.setAttribute('autocomplete', 'off'));
   };
   const applyOne = el => {
@@ -2497,8 +2493,7 @@ function openOwnPasswordModal() {
           <button class="own-password-eye" type="button" aria-label="显示密码" title="显示密码" onclick="toggleOwnPasswordVisibility('ownNewPassword',this)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-7.4 0-11 7-11 7s3.6 7 11 7 11-7 11-7-3.6-7-11-7Zm0 12a5 5 0 1 1 0-10 5 5 0 0 1 0 10Zm0-2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/></svg></button>
         </div>
         <label for="ownConfirmPassword">确认新密码</label>
-        <div class="own-password-input-wrap">
-          <input id="ownConfirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="128" placeholder="请再次输入新密码" required>
+        <div class="own-password-input-wrap">          <input id="ownConfirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="128" placeholder="请再次输入新密码" required>
           <button class="own-password-eye" type="button" aria-label="显示密码" title="显示密码" onclick="toggleOwnPasswordVisibility('ownConfirmPassword',this)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-7.4 0-11 7-11 7s3.6 7 11 7 11-7 11-7-3.6-7-11-7Zm0 12a5 5 0 1 1 0-10 5 5 0 0 1 0 10Zm0-2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/></svg></button>
         </div>
         <div class="own-password-hint"><span class="own-password-hint-dot"></span>密码长度至少 6 位，建议使用字母、数字组合。</div>
@@ -2997,8 +2992,7 @@ function getOtaPmsRegisteredRooms(o) {
 function getOtaPmsStatusLabel(o) {
   const booked=Math.max(1,Number(o?.bookedRooms)||1), registered=getOtaPmsRegisteredRooms(o);
   return registered===0?'未办理入住':(registered>=booked?'已全部办理入住':'部分办理入住');
-}
-function canPmsRedeemOtaOrder(o) {
+}function canPmsRedeemOtaOrder(o) {
   const platform=getOtaPlatformStatus(o), booked=Math.max(1,Number(o?.bookedRooms)||1);
   return ['accepted','checked_in'].includes(platform) && getOtaPmsRegisteredRooms(o)<booked;
 }
@@ -3497,8 +3491,7 @@ function openCheckInModal(roomId, mode = 'offline', presetOrderNo = '') {
       document.getElementById('ciOnlinePlatform').value = ord.platform;
       if (!document.getElementById('ciGuestName').value) {
         document.getElementById('ciGuestName').value = ord.guestName;
-        document.getElementById('ciGuestIdCard').value = ord.idCard;
-        document.getElementById('ciGuestPhone').value = ord.phone;
+        document.getElementById('ciGuestIdCard').value = ord.idCard;        document.getElementById('ciGuestPhone').value = ord.phone;
       }
     }
   }
@@ -3997,7 +3990,6 @@ async function submitCheckIn() {
     if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '确认办理入住'; }
   }
 }
-
 // ==================== 独立【外设租借/归还/报损】弹窗 ====================
 function openPeripheralModal(roomId) {
   reconcileAllPeripherals();
@@ -4497,8 +4489,7 @@ function onSelectExtPlatformOrder() {
   if (submitBtn) submitBtn.disabled = false;
 
   document.getElementById('extOnlineOrderNo').value = ord.orderNo;
-  document.getElementById('extDays').value = Math.max(1, parseInt(ord.days, 10) || 1);
-  document.getElementById('extFee').value = ord.bottomPrice || 0;
+  document.getElementById('extDays').value = Math.max(1, parseInt(ord.days, 10) || 1);  document.getElementById('extFee').value = ord.bottomPrice || 0;
   recalcExtend();
 }
 
@@ -4997,8 +4988,7 @@ function openEditPeriModal(periId) {
   const catSel = document.getElementById('editPeriCategorySelect');
   const cats = state.peripheralCategories.includes(p.category) ? state.peripheralCategories : [p.category, ...state.peripheralCategories];
   catSel.innerHTML = cats.map(c => `<option value="${c}" ${c === p.category ? 'selected' : ''}>${c}</option>`).join('');
-  catSel.disabled = false;
-  document.getElementById('editPeriGalleryInput').disabled = cashierCategoryOnly;
+  catSel.disabled = false;  document.getElementById('editPeriGalleryInput').disabled = cashierCategoryOnly;
   document.getElementById('editPeriCameraInput').disabled = cashierCategoryOnly;
   document.getElementById('editPeriRentInput').value = p.rentFee;
   if (document.getElementById('editPeriGalleryInput')) document.getElementById('editPeriGalleryInput').value = '';
@@ -5497,8 +5487,7 @@ function renderCafeRentPage() {
             </select>
           </div>
           <div class="form-group" style="justify-content:center;">
-            <label style="display:inline-flex;align-items:center;gap:8px;font-weight:700;color:#059669;cursor:pointer;height:40px;">
-              <input type="checkbox" id="cafeWaiveAllRent" onchange="recalcCafeMultiSummary()" style="width:18px;height:18px;">
+            <label style="display:inline-flex;align-items:center;gap:8px;font-weight:700;color:#059669;cursor:pointer;height:40px;">              <input type="checkbox" id="cafeWaiveAllRent" onchange="recalcCafeMultiSummary()" style="width:18px;height:18px;">
               全部免租金（¥0）
             </label>
           </div>
@@ -5997,8 +5986,7 @@ async function showShiftAttributionManager(){
 }
 async function submitShiftAttribution(){
  const [bizDate,shift]=String(document.getElementById('shiftAdjustTarget')?.value||'').split('|');
- const [receiptBizDate,receiptShift]=String(document.getElementById('shiftAdjustReceipt')?.value||'').split('|');
- const reason=document.getElementById('shiftAdjustReason')?.value.trim()||'';
+ const [receiptBizDate,receiptShift]=String(document.getElementById('shiftAdjustReceipt')?.value||'').split('|'); const reason=document.getElementById('shiftAdjustReason')?.value.trim()||'';
  const ledgerId=document.getElementById('shiftAdjustLedger')?.value||'';
  if(!ledgerId||!bizDate||!receiptBizDate||reason.length<4){showToast('请完整选择班次并填写调整原因','error');return;}
  try{const res=await fetch('/api/finance/shift-attribution',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ledgerId,targetBizDate:bizDate,targetShift:shift,receiptBizDate,receiptShift,reason,idempotencyKey:'sa_'+crypto.randomUUID().replace(/-/g,'')})});const data=await res.json().catch(()=>({}));if(!res.ok||!data.ok)throw new Error(data.error||'班次业务归属调整失败');document.getElementById('pmsShiftAttributionModal')?.remove();await refreshMainServerStateAfterAdminAction();showToast('班次业务归属调整完成，相关已交班班次差款已重新计算','success');renderAll();}catch(e){showToast(e.message||'班次业务归属调整失败','error');}
@@ -6497,8 +6485,7 @@ function renderSettingsPage() {
 
     <!-- 员工与管理员账号管理（持久化存储在 D1 数据库 users 表） -->
     <div class="card" style="margin-bottom:16px;${isAdmin ? "" : "display:none;"}">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px;">
-        <div style="font-weight:700;font-size:15px;">员工与管理员账号管理</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px;">        <div style="font-weight:700;font-size:15px;">员工与管理员账号管理</div>
         <button type="button" class="btn-primary" onclick="openCreateAccountModal()">＋ 添加账户</button>
       </div>
       <div style="font-size:12px;color:#64748B;margin-bottom:10px;">超级管理员可创建账号、设置角色、修改资料及管理账号状态。</div>
@@ -6997,8 +6984,7 @@ restoreExistingAuthSession();
     const ids = groups[group];
     const q = input.value.trim();
     closeList(input);
-    const cardValue = String(document.getElementById(ids.idCard)?.value || "").trim().toUpperCase();
-    const phoneValue = String(document.getElementById(ids.phone)?.value || "").trim();
+    const cardValue = String(document.getElementById(ids.idCard)?.value || "").trim().toUpperCase();    const phoneValue = String(document.getElementById(ids.phone)?.value || "").trim();
     // 身份证必须完整18位，手机号必须是完整且符合大陆规则的11位号码；
     // 只要用户开始填写其中任一项，就必须等已填写的证件/号码全部完整后才允许自动匹配。
     if (cardValue && !/^\d{17}[\dX]$/.test(cardValue)) return;
@@ -7126,9 +7112,10 @@ restoreExistingAuthSession();
     Array.from(r.select.options).forEach(op=>{
       if(!op.value && r.select.options.length===1)return;
       const b=document.createElement('button');b.type='button';b.className='pms-ota-option'+(op.disabled?' is-disabled':'');b.textContent=op.textContent.trim();b.disabled=op.disabled;b.dataset.value=op.value;b.setAttribute('role','option');b.setAttribute('aria-selected',op.selected?'true':'false');
-      b.addEventListener('mouseenter',e=>{if(!op.disabled&&op.value)showTip(op.value,e);});
-      b.addEventListener('mousemove',e=>{if(!op.disabled&&op.value){if(!tip?.classList.contains('open'))showTip(op.value,e);else moveTip(e);}});
-      b.addEventListener('mouseleave',hideTip);
+      // 由列表统一追踪鼠标当前命中的选项：切换到另一项时立即刷新详情，
+      // 同一项内移动时悬浮卡片持续跟随鼠标坐标。
+      b.dataset.orderValue = op.value;
+      b.dataset.orderDisabled = op.disabled ? '1' : '0';
       b.addEventListener('click',()=>{
         if(op.disabled)return;
         r.select.value=op.value;r.select.dispatchEvent(new Event('change',{bubbles:true}));sync(r);
@@ -7153,13 +7140,14 @@ restoreExistingAuthSession();
   css.textContent=`
     select.pms-ota-native-select-hidden{position:absolute!important;width:1px!important;height:1px!important;min-height:1px!important;padding:0!important;margin:-1px!important;opacity:0!important;pointer-events:none!important;overflow:hidden!important}
     .pms-ota-select-wrap{position:relative;width:100%;min-width:0}
-    .pms-ota-select-trigger{display:block;width:100%;height:40px;min-height:40px;padding:0 34px 0 12px;border:1px solid #CBD5E1;border-radius:9px;background:#fff;color:#0F172A;text-align:left;font:16px/38px inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative}
+    .pms-ota-select-trigger{display:block;width:100%;height:40px;min-height:40px;padding:0 34px 0 12px;border:1px solid #CBD5E1;border-radius:9px;background:#fff;color:#0F172A;text-align:left;font:inherit;font-size:16px;line-height:38px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative}
     .pms-ota-select-trigger:after{content:"";position:absolute;right:13px;top:15px;width:8px;height:8px;border-right:1.7px solid #475569;border-bottom:1.7px solid #475569;transform:rotate(45deg)}
     .pms-ota-select-wrap.is-open .pms-ota-select-trigger{border-color:#4F46E5;box-shadow:0 0 0 3px rgba(79,70,229,.12)}
     .pms-ota-select-trigger:disabled{background:#F1F5F9;color:#94A3B8;cursor:not-allowed}
     .pms-ota-select-list{display:none;position:absolute;z-index:10060;left:0;top:calc(100% + 4px);width:100%;min-width:100%;max-height:280px;overflow-y:auto;overflow-x:hidden;padding:4px;background:#fff;border:1px solid #CBD5E1;border-radius:10px;box-shadow:0 14px 34px rgba(15,23,42,.18)}
     .pms-ota-select-list.open{display:block}
-    .pms-ota-option{display:block;width:100%;height:36px;min-height:36px;padding:0 9px;border:0;border-radius:6px;background:#fff;color:#0F172A;text-align:left;font:13px/36px inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .pms-ota-select-list{overscroll-behavior:contain}
+    .pms-ota-option{display:block;width:100%;height:36px;min-height:36px;padding:0 9px;border:0;border-radius:6px;background:#fff;color:#0F172A;text-align:left;font:inherit;font-size:13px;line-height:36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .pms-ota-option:hover:not(:disabled),.pms-ota-option[aria-selected="true"]{background:#EEF2FF;color:#3730A3}
     .pms-ota-option:disabled{color:#94A3B8;cursor:not-allowed;background:#F8FAFC}
     .pms-ota-hover-detail{display:none;position:fixed;z-index:10080;pointer-events:none;min-width:250px;max-width:min(360px,calc(100vw - 24px));padding:11px 13px;background:#fff;border:1px solid #CBD5E1;border-radius:10px;box-shadow:0 14px 34px rgba(15,23,42,.22);font-size:12px;line-height:1.55;color:#334155}
@@ -7174,6 +7162,31 @@ restoreExistingAuthSession();
     .pms-ota-select-trigger{box-sizing:border-box;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   `;
   document.head.appendChild(css);
+  // 使用列表级 pointermove，而不是依赖原生 option 的鼠标事件；
+  // 当前命中哪一项，就显示该订单详情，并让浮层跟随鼠标。
+  let hoveredOrderValue = '';
+  document.addEventListener('pointermove',e=>{
+    if(!active || !active.list.classList.contains('open')) return;
+    const option=e.target.closest('.pms-ota-option');
+    if(!option || !active.list.contains(option) || option.disabled || !option.dataset.orderValue) {
+      hoveredOrderValue='';
+      hideTip();
+      return;
+    }
+    const value=option.dataset.orderValue;
+    if(value!==hoveredOrderValue) {
+      hoveredOrderValue=value;
+      showTip(value,e);
+    } else {
+      moveTip(e);
+    }
+  },true);
+  document.addEventListener('pointerleave',e=>{
+    if(active && e.target===active.list) {
+      hoveredOrderValue='';
+      hideTip();
+    }
+  },true);
   ids.forEach(id=>enhance(document.getElementById(id)));
   document.addEventListener('click',e=>{if(active&&!active.root.contains(e.target))close();});
   document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
