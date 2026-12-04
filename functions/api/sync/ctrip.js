@@ -120,23 +120,22 @@ export async function onRequestPost({ request, env }) {
       booked_rooms=MAX(online_orders.booked_rooms,excluded.booked_rooms,online_orders.redeemed_rooms),
       platform_stay_range=CASE WHEN excluded.platform_stay_range<>'' THEN excluded.platform_stay_range ELSE online_orders.platform_stay_range END,
       updated_at=excluded.updated_at`;
-    const statements = rows.flatMap(x => [
-      db.prepare(sql).bind(
-        x.order_no,x.status,x.guest_name,x.room_type_hint,x.days,x.bottom_price,
-        String(x.booked_rooms),x.platform_stay_range,x.updated_at,x.platform_status,x.platform_status_raw,x.platform_raw_json
-      ),
-      db.prepare(`WITH RECURSIVE seq(n) AS (
-          SELECT 1 UNION ALL SELECT n+1 FROM seq
-          WHERE n < (SELECT MAX(1,booked_rooms) FROM online_orders WHERE order_no=?1)
-        )
-        INSERT OR IGNORE INTO online_order_rooms(
-          id,order_no,slot_no,checkin_status,room_no,checkin_time,checkout_time,
-          checkin_operation_id,checkout_operation_id,created_at,updated_at
-        )
-        SELECT 'slot:'||?1||':'||seq.n,?1,seq.n,'pending','','','','','',?2,?2
-        FROM seq WHERE EXISTS(SELECT 1 FROM online_orders WHERE order_no=?1)`)
-        .bind(x.order_no,now)
-    ]);
+    const statements = rows.map(x => db.prepare(sql).bind(
+      x.order_no,x.status,x.guest_name,x.room_type_hint,x.days,x.bottom_price,
+      String(x.booked_rooms),x.platform_stay_range,x.updated_at,x.platform_status,x.platform_status_raw,x.platform_raw_json
+    ));
+    // 平台同步只创建缺失的待办理房间单元，不触碰已经发生的PMS入住记录。
+    statements.push(db.prepare(`WITH RECURSIVE seq(n) AS (
+        SELECT 1 UNION ALL SELECT n+1 FROM seq
+        WHERE n < (SELECT COALESCE(MAX(booked_rooms),1) FROM online_orders)
+      )
+      INSERT OR IGNORE INTO online_order_rooms(
+        id,order_no,slot_no,checkin_status,room_no,checkin_time,checkout_time,
+        checkin_operation_id,checkout_operation_id,created_at,updated_at
+      )
+      SELECT 'slot:'||o.order_no||':'||seq.n,o.order_no,seq.n,'pending','','','','','',?1,?1
+      FROM online_orders o CROSS JOIN seq WHERE seq.n<=MAX(1,o.booked_rooms)`)
+      .bind(now));
     const version = String(Date.now());
     statements.push(db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at").bind(JSON.stringify(version),now));
     await db.batch(statements);
