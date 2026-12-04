@@ -77,7 +77,7 @@ function calcDays(raw, checkInDate, checkOutDate) {
   return Math.max(1, parseInt(raw?.days ?? raw?.nights ?? 1, 10) || 1);
 }
 
-function mapRawStatusToCode(rawStatus, rawLabel, rawCheckInStatus, rawAppointmentStatus) {
+function mapRawStatusToCode(rawStatus, rawLabel, rawCheckInStatus, rawAppointmentStatus, raw = {}) {
   const s = String(rawStatus ?? "").trim().toUpperCase();
   const label = String(rawLabel || "").trim();
   const checkInStatus = String(rawCheckInStatus ?? "").trim();
@@ -166,7 +166,7 @@ function normalizeToOnlineOrder(raw, nowStr) {
     bottomPrice = Math.round(fen) / 100;
   }
 
-  const statusCode = mapRawStatusToCode(raw?.status, raw?.orderDisplayLabel, raw?.checkInStatus, raw?.appointmentStatus);
+  const statusCode = mapRawStatusToCode(raw?.status, raw?.orderDisplayLabel, raw?.checkInStatus, raw?.appointmentStatus, raw);
   const rawStatusText=[raw?.status,raw?.appointmentStatus,raw?.checkInStatus,raw?.orderDisplayLabel].map(v=>v==null?"":String(v)).join(" ").toUpperCase();
   const platformStatus = /REFUND|退款/.test(rawStatusText) ? "refunded"
     : (statusCode===1 ? "cancelled" : ({0:"accepted",2:"checked_in",3:"new",4:"unknown"})[statusCode] || "unknown");
