@@ -23,15 +23,20 @@ function safeConfig(input, platform) {
   const v=input&&typeof input==="object"?input:{};
   const out={
     requestMethod:["GET","POST"].includes(String(v.requestMethod||"POST").toUpperCase())?String(v.requestMethod||"POST").toUpperCase():"POST",
+    listRequestMethod:["GET","POST"].includes(String(v.listRequestMethod||v.requestMethod||"POST").toUpperCase())?String(v.listRequestMethod||v.requestMethod||"POST").toUpperCase():"POST",
+    detailRequestMethod:["GET","POST"].includes(String(v.detailRequestMethod||v.requestMethod||"POST").toUpperCase())?String(v.detailRequestMethod||v.requestMethod||"POST").toUpperCase():"POST",
     detailPath:String(v.detailPath??d.detailPath??"").trim(),
     listEndpointPath:String(v.listEndpointPath??d.listEndpointPath??"").trim(),
     listPath:String(v.listPath??d.listPath??"").trim(),
+    listRequestTemplate:v.listRequestTemplate&&typeof v.listRequestTemplate==="object"?v.listRequestTemplate:{},
+    detailRequestTemplate:v.detailRequestTemplate&&typeof v.detailRequestTemplate==="object"?v.detailRequestTemplate:{},
     fields:v.fields&&typeof v.fields==="object"?v.fields:d.fields,
     costPriority:Array.isArray(v.costPriority)?v.costPriority:d.costPriority,
     statusRules:Array.isArray(v.statusRules)?v.statusRules:d.statusRules
   };
   for(const [label,path] of [["详情接口",out.detailPath],["列表接口",out.listEndpointPath]]) if(path&&(path.length>300||!path.startsWith("/"))) throw new Error(label+"路径必须以 / 开头且不超过300字符");
   if(out.listPath.length>200) throw new Error("列表响应字段路径不能超过200字符");
+  if(JSON.stringify(out.listRequestTemplate).length>8000||JSON.stringify(out.detailRequestTemplate).length>8000) throw new Error("请求参数模板不能超过8000字符");
   if(JSON.stringify(out.fields).length>12000||JSON.stringify(out.costPriority).length>3000||JSON.stringify(out.statusRules).length>6000) throw new Error("规则配置过长");
   return out;
 }
