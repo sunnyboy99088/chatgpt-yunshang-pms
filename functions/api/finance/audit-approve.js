@@ -20,7 +20,7 @@ export async function onRequestPost(context) {
   if (!ledgerId || ledgerId.length > 120) return fail("缺少有效的财务流水编号");
 
   const db = context.env.DB;
-  const current = await db.prepare("SELECT id,biz_date,shift,pay_mode,audit_status,fee,deposit,room_id,guest_name FROM ledger_records WHERE id=?1")
+  const current = await db.prepare("SELECT id,biz_date,shift,pay_mode,biz_type,audit_status,fee,deposit,room_id,guest_name FROM ledger_records WHERE id=?1")
     .bind(ledgerId).first();
   if (!current) return fail("找不到对应财务流水", 404);
   const isOtaCheckin = current.pay_mode === "online" && current.biz_type === "checkin";
