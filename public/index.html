@@ -3872,7 +3872,7 @@ async function submitCheckIn() {
     channel = document.getElementById('ciOnlinePlatform').value;
     orderNo = document.getElementById('ciOnlineOrderNo').value;
     const ord = state.onlineOrders.find(o => o.orderNo === orderNo);
-    if (!ord || ord.used) { showToast('该线上订单已办理过入住，禁止重复核销', 'error'); return; }
+    if (!ord || !canPmsRedeemOtaOrder(ord)) { showToast('该线上订单平台状态不可办理，或PMS已登记完全部房间', 'error'); return; }
   }
   const rentedPeris = [];
   document.querySelectorAll('[data-ci-peri-chk]').forEach(chk => {
@@ -3911,6 +3911,8 @@ async function submitCheckIn() {
         ord.pmsCurrentStayingRooms=Math.max(0,Number(ord.pmsCurrentStayingRooms||0))+1;
         ord.pmsCheckinStatus=ord.redeemedRooms>=booked?'fully_checked_in':'partially_checked_in';
         ord.used=ord.redeemedRooms>=booked;
+        ord.orderRooms=Array.isArray(ord.orderRooms)?ord.orderRooms:[];
+        ord.orderRooms.push({id:'local:'+Date.now()+':'+roomId,slotNo:ord.orderRooms.length+1,checkinStatus:'checked_in',roomNo:roomId,checkinTime:SYS_NOW_STR,checkoutTime:''});
         ord.reservedRoom='';
         ord.usedRoom=ord.usedRoom?`${ord.usedRoom}/${roomId}`:roomId;
       }
@@ -4293,6 +4295,11 @@ async function submitSwapRoom() {
     oldRoom.stay = null;
     newRoom.status = 'occupied';
     newRoom.stay = data.stay;
+    state.onlineOrders.forEach(o => {
+      (o.orderRooms || []).forEach(unit => {
+        if (unit.checkinStatus === 'checked_in' && unit.roomNo === oldRoom.id) unit.roomNo = newRoom.id;
+      });
+    });
     if (data.ledger) state.ledger.unshift(data.ledger);
     closeModal('swapRoomModal');
     const amountText = data.diffAmount > 0 ? `，补差 ¥${data.diffAmount.toFixed(2)}` : data.diffAmount < 0 ? `，退差 ¥${Math.abs(data.diffAmount).toFixed(2)}（待审核）` : '，同价换房';
@@ -4497,6 +4504,8 @@ async function submitExtend() {
         ord.pmsCurrentStayingRooms=Math.max(0,Number(ord.pmsCurrentStayingRooms||0))+1;
         ord.pmsCheckinStatus=ord.redeemedRooms>=booked?'fully_checked_in':'partially_checked_in';
         ord.used=ord.redeemedRooms>=booked;
+        ord.orderRooms=Array.isArray(ord.orderRooms)?ord.orderRooms:[];
+        ord.orderRooms.push({id:'local:extend:'+Date.now(),slotNo:ord.orderRooms.length+1,checkinStatus:'checked_in',roomNo:room.id,checkinTime:SYS_NOW_STR,checkoutTime:''});
         ord.usedRoom=ord.usedRoom?`${ord.usedRoom}/${room.id}`:room.id;
       }
     }
@@ -4584,6 +4593,11 @@ async function submitCheckout() {
     });
     room.status = 'cleaning';
     room.stay = null;
+    state.onlineOrders.forEach(o => {
+      const linked=(o.orderRooms||[]).filter(unit=>unit.checkinStatus==='checked_in'&&unit.roomNo===roomId);
+      linked.forEach(unit=>{unit.checkinStatus='checked_out';unit.checkoutTime=SYS_NOW_STR;});
+      if(linked.length) o.pmsCurrentStayingRooms=Math.max(0,Number(o.pmsCurrentStayingRooms||0)-linked.length);
+    });
     if (data.ledger) state.ledger.unshift(data.ledger);
     reconcileAllPeripherals();
     closeModal('checkoutModal');
