@@ -5491,74 +5491,54 @@ async function settleCafeRental(cfId, action='return', overrideQty=null) {
 // ==================== 4. 前台交接班 ====================
 function computeCurrentShiftSummary() {
   const businessDate = state.currentBusinessDate || SYS_TODAY_STR;
-  const shiftLedgers = state.ledger.filter(l => l.date === businessDate && l.shift === state.currentShiftName && !l.locked);
-  let offlineNet = 0;
-  let onlineTotal = 0;
-  let depositNet = 0;
-
-  shiftLedgers.forEach(l => {
-    if (l.payMode === 'offline') offlineNet += l.fee;
-    else onlineTotal += l.fee;
-    depositNet += (l.deposit || 0);
-  });
-
-  const cafeShiftRent = state.cafeRentals
-    .filter(c => c.rentTime.startsWith(SYS_TODAY_STR))
-    .reduce((sum, c) => sum + (c.rentFee || 0), 0);
-
-  return { shiftLedgers, offlineNet, onlineTotal, depositNet, cafeShiftRent };
+  const shiftName = state.currentShiftName;
+  const shiftLedgers = state.ledger.filter(l => l.date === businessDate && l.shift === shiftName && !l.locked);
+  const allCafeEvents = state.cafeRentalFinanceEvents || [];
+  const cafeEvents = allCafeEvents.filter(e => e.bizDate === businessDate && e.shiftName === shiftName && !e.handoverId);
+  const knownRentalIds = new Set(allCafeEvents.filter(e => ['rental_posted','legacy_rental_posted'].includes(e.eventKind)).map(e => e.rentalId));
+  const legacyRentals = (state.cafeRentals || []).filter(c => !knownRentalIds.has(c.id) && String(c.rentTime || '').slice(0,10) === businessDate).map(c => {
+    const hm = String(c.rentTime || '').slice(11,13);
+    const assignedShift = Number(hm) >= 21 || Number(hm) < 9 ? '夜班' : '白班';
+    const assignedDate = Number(hm) < 9 ? new Date(Date.parse(businessDate + 'T00:00:00Z') - 86400000).toISOString().slice(0,10) : businessDate;
+    return assignedDate === businessDate && assignedShift === shiftName ? { eventId:'legacy-active:'+c.id,rentalId:c.id,eventKind:'legacy_rental_posted',amount:Number(c.rentFee||0),deposit:Number(c.deposit||0),channel:c.channel,bizDate:businessDate,shiftName,createdAt:c.rentTime,guestName:c.guestName,machineNo:c.machineNo,periName:c.periName,qty:c.qty,operator:c.operator||'' } : null;
+  }).filter(Boolean);
+  const cafeRows = cafeEvents.concat(legacyRentals);
+  const offlineNet = shiftLedgers.filter(l => l.payMode === 'offline').reduce((sum,l) => sum + Number(l.fee||0),0) + cafeRows.reduce((sum,e) => sum + Number(e.amount||0),0);
+  const onlineTotal = shiftLedgers.filter(l => l.payMode === 'online').reduce((sum,l) => sum + Number(l.fee||0),0);
+  const depositNet = shiftLedgers.reduce((sum,l) => sum + Number(l.deposit||0),0) + cafeRows.reduce((sum,e) => sum + Number(e.deposit||0),0);
+  const cafeShiftRent = cafeRows.filter(e => ['rental_posted','legacy_rental_posted'].includes(e.eventKind)).reduce((sum,e) => sum + Number(e.amount||0),0);
+  const cafeTableRows = cafeRows.map(e => ({ isCafeRental:true,roomId:'',machineNo:e.machineNo||'',guestName:e.guestName||'',idCard:'',payMode:'offline',channel:e.channel||'',desc:e.eventKind==='deposit_refunded'?'网吧外设押金退还':`网吧外设租借 · ${e.periName||'外设'} ×${e.qty||1}`,fee:Number(e.amount||0),deposit:Number(e.deposit||0),date:e.bizDate,time:String(e.createdAt||'').slice(11,19),checkoutTime:'',cashier:e.operator||'',bizType:'cafe_rental' }));
+  return { shiftLedgers, offlineNet, onlineTotal, depositNet, cafeShiftRent, sortedRows:shiftLedgers.concat(cafeTableRows).sort((a,b) => String((a.date||'')+' '+(a.time||'')).localeCompare(String((b.date||'')+' '+(b.time||'')))) };
 }
 
 function renderHandoverPage() {
   const attributionBtn = document.getElementById('shiftAttributionBtn');
   if (attributionBtn) attributionBtn.style.display = state.role === 'admin' ? '' : 'none';
-  const { shiftLedgers, offlineNet, onlineTotal, depositNet, cafeShiftRent } = computeCurrentShiftSummary();
-  const sorted = [...shiftLedgers].sort((a, b) => (a.payMode === 'offline' ? -1 : 1) - (b.payMode === 'offline' ? -1 : 1));
-
+  const { shiftLedgers, offlineNet, onlineTotal, depositNet, cafeShiftRent, sortedRows } = computeCurrentShiftSummary();
+  const sorted = sortedRows;
   document.getElementById('handoverKpiGrid').innerHTML = `
-    <div class="kpi-card">
-      <div class="kpi-label"><span>本班线下房费净额</span><span class="badge ch-offline">线下</span></div>
-      <div class="kpi-val" style="color:#4F46E5;">¥${offlineNet}</div>
-      <div class="kpi-sub">含补差与降级退差净额</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label"><span>本班线上核销总额</span><span class="badge ch-meituan">线上</span></div>
-      <div class="kpi-val" style="color:#0369A1;">¥${onlineTotal}</div>
-      <div class="kpi-sub">美团/携程/抖音/高德底价</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label"><span>本班网吧外设租金</span><span class="badge ch-cafe">网吧外设</span></div>
-      <div class="kpi-val" style="color:#059669;">¥${cafeShiftRent}</div>
-      <div class="kpi-sub">网吧外设默认免押金</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label"><span>本班押金净额</span><span class="badge badge-cleaning">押金</span></div>
-      <div class="kpi-val">¥${depositNet}</div>
-      <div class="kpi-sub">不混入房费营业收入</div>
-    </div>
+    <div class="kpi-card"><div class="kpi-label"><span>线下实收（含外设租金）</span><span class="badge ch-offline">线下</span></div><div class="kpi-val" style="color:#4F46E5;">¥${offlineNet.toFixed(2)}</div><div class="kpi-sub">含房费、外设租金及补差退差净额</div></div>
+    <div class="kpi-card"><div class="kpi-label"><span>本班线上核销总额</span><span class="badge ch-meituan">线上</span></div><div class="kpi-val" style="color:#0369A1;">¥${onlineTotal.toFixed(2)}</div><div class="kpi-sub">美团/携程/抖音/高德底价</div></div>
+    <div class="kpi-card"><div class="kpi-label"><span>本班网吧外设租金</span><span class="badge ch-cafe">网吧外设</span></div><div class="kpi-val" style="color:#059669;">¥${cafeShiftRent.toFixed(2)}</div><div class="kpi-sub">按租借发生班次统计</div></div>
+    <div class="kpi-card"><div class="kpi-label"><span>本班押金（含外设押金）</span><span class="badge badge-cleaning">押金</span></div><div class="kpi-val">¥${depositNet.toFixed(2)}</div><div class="kpi-sub">客房及外设押金收退净额，独立核算</div></div>
   `;
-
   document.getElementById('handoverMetaInfo').textContent = `营业日：${state.currentBusinessDate || SYS_TODAY_STR} · 当前班次：${state.currentShiftName} · 当班收银员：${state.currentCashier} · 流水笔数：${sorted.length} 笔`;
-
   document.getElementById('handoverTableBody').innerHTML = sorted.map(l => `
     <tr>
-      <td><strong>${l.roomId}房</strong></td>
-      <td>${l.guestName}</td>
+      <td><strong>${l.isCafeRental ? `${l.machineNo}机` : `${l.roomId}房`}</strong></td>
+      <td>${l.guestName || '—'}</td>
       <td>${l.idCard || '—'}</td>
       <td><span class="badge ${getChannelBadgeClass(l.channel)}">${l.payMode === 'offline' ? '线下·' + l.channel : '线上·' + l.channel}</span></td>
       <td>${l.desc}</td>
-      <td><strong style="color:${l.fee < 0 ? '#DC2626' : '#0F172A'}">${l.fee < 0 ? '-¥' + Math.abs(l.fee) : '¥' + l.fee}</strong></td>
-      <td>¥${l.deposit || 0}</td>
+      <td><strong style="color:${l.fee < 0 ? '#DC2626' : '#0F172A'}">${l.fee < 0 ? '-¥' + Math.abs(l.fee).toFixed(2) : '¥' + Number(l.fee||0).toFixed(2)}</strong></td>
+      <td>¥${Number(l.deposit||0).toFixed(2)}</td>
       <td>${formatFullDateTimeStr(l.date + ' ' + l.time)}</td>
-      <td>${getLedgerExpectedCheckout(l)}</td>
-      <td>${l.cashier}</td>
-      <td>${state.role === 'admin' && ['checkin','extend','swap_up','swap_down'].includes(l.bizType) && state.rooms.some(r => r.id === l.roomId && r.status === 'occupied') ? `<button class="btn-secondary btn-sm" onclick="showActualCheckoutCorrection('${String(l.id).replace(/'/g, '')}')">修正退房时间</button>` : '—'}</td>
+      <td>${l.isCafeRental ? '—' : getLedgerExpectedCheckout(l)}</td>
+      <td>${l.cashier || '—'}</td>
+      <td>${!l.isCafeRental && state.role === 'admin' && ['checkin','extend','swap_up','swap_down'].includes(l.bizType) && state.rooms.some(r => r.id === l.roomId && r.status === 'occupied') ? `<button class="btn-secondary btn-sm" onclick="showActualCheckoutCorrection('${String(l.id).replace(/'/g, '')}')">修正退房时间</button>` : '—'}</td>
     </tr>
   `).join('') || '<tr><td colspan="11" style="text-align:center;color:#94A3B8;padding:18px;">本班暂无未锁定流水</td></tr>';
-
-
 }
-
 function getLedgerExpectedCheckout(ledgerItem) {
   if (!ledgerItem) return '—';
   if (ledgerItem.checkoutTime) {
