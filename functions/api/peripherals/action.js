@@ -79,7 +79,7 @@ export async function onRequestPost(c){
       SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13
       WHERE EXISTS(SELECT 1 FROM peripherals WHERE id=?6 AND available=?14)`)
       .bind(rentalId,guest,card,phone,machine,id,p.name,qty,Math.round(rent*100)/100,Math.round(deposit*100)/100,channel,at,u.displayName,expectedAvailable),
-    db.prepare("INSERT INTO cafe_rental_finance_events(event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id) VALUES(?1,?2,'rental_posted',?3,?4,?5,?6,?7,?8,'')").bind(`cafe-rental:${rentalId}:posted`,rentalId,Math.round(rent*100)/100,Math.round(deposit*100)/100,channel,shift.business_date,shift.shift_name,at),
+    db.prepare("INSERT INTO cafe_rental_finance_events(event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id,guest_name,machine_no,peri_name,qty,operator) VALUES(?1,?2,'rental_posted',?3,?4,?5,?6,?7,?8,'',?9,?10,?11,?12,?13)").bind('cafe-rental:'+rentalId+':posted',rentalId,Math.round(rent*100)/100,Math.round(deposit*100)/100,channel,shift.business_date,shift.shift_name,at,guest,machine,p.name,qty,u.displayName),
     log(p.name,"借出",qty,p.total,"网吧",`${machine}机`,guest,rent),
     db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json)
       SELECT ?1,CASE WHEN EXISTS(SELECT 1 FROM peripherals WHERE id=?2 AND available=?3)
