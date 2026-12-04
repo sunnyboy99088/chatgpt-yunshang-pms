@@ -153,6 +153,8 @@
     const looksLikeOrder = value => value && typeof value === "object" &&
       (value.orderId != null || value.orderNo != null) &&
       (value.checkInDateString != null || value.checkOutDateString != null || value.roomName != null);
+    const configuredList = meituanRuntimeConfig.listPath ? getPath(data, meituanRuntimeConfig.listPath) : null;
+    if (Array.isArray(configuredList)) return { platform, kind: "list", orders: sanitize(platform, configuredList), total: Number(data?.total ?? data?.data?.total ?? configuredList.length) };
     const findList = (value, depth = 0) => {
       if (!value || typeof value !== "object" || depth > 6) return null;
       if (Array.isArray(value)) return value.length && value.some(looksLikeOrder) ? value : null;
