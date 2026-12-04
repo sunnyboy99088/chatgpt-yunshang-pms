@@ -98,7 +98,7 @@ export async function onRequestPost({ request, env }) {
     const source = Array.isArray(body?.orderList) ? body.orderList
       : Array.isArray(body?.data?.orderList) ? body.data.orderList
       : Array.isArray(body?.orders) ? body.orders : [];
-    const rawList = source.slice(0,20);
+    const rawList = source;
     const now = nowBeijing();
     const rows = rawList.map(x => normalize(x,now)).filter(Boolean);
     if (!rows.length) return reply({ok:true,syncedCount:0,receivedCount:source.length,warning:source.length ? "第一页未解析出有效订单" : ""},200,headers);
