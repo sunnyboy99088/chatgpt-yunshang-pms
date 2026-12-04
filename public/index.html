@@ -2199,7 +2199,7 @@ function buildInitialPeripherals() {
 let state = {
   isLoggedIn: false,
   role: 'cashier',
-  currentUserLabel: '收银员：张悦',
+  currentUserLabel: '张悦',
   currentUserId: '',
   currentPage: 'rooms',
   roomFilter: 'ALL',
@@ -2381,8 +2381,7 @@ async function handleLoginSubmit() {
     }
     state.role = data.user.role;
     state.currentUserId = data.user.id || '';
-    const rolePrefix = roleDisplayName(data.user.role);
-    state.currentUserLabel = `${rolePrefix}：${data.user.displayName}`;
+    state.currentUserLabel = data.user.displayName || '未登录';
     if (data.user.role === 'cashier') {
       state.currentCashier = data.user.displayName;
     }
@@ -6725,8 +6724,7 @@ async function restoreExistingAuthSession() {
     if (data && data.ok && data.user) {
       state.role = data.user.role;
     state.currentUserId = data.user.id || '';
-      const rolePrefix = roleDisplayName(data.user.role);
-      state.currentUserLabel = `${rolePrefix}：${data.user.displayName}`;
+      state.currentUserLabel = data.user.displayName || '未登录';
       state.isLoggedIn = true;
       await initCloudDatabaseSync();
       enterMainSystem(true);
