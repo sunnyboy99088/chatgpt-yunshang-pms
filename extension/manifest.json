@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "云上电竞酒店 PMS OTA 自动同步",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "在已登录的美团/携程后台读取当前订单列表第一页，并同步到云上电竞酒店 PMS。",
   "permissions": [
     "storage",
