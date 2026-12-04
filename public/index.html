@@ -4843,7 +4843,6 @@ function renderPeripheralsPage() {
         <div style="font-size:12px;color:#64748B;">${isAdmin ? '可新增外设；管理员可处理报损修复、返厂维修及报废；超级管理员拥有外设完整管理权限。鼠标悬停图片可看放大图。' : '收银员可新增外设、查看在借明细、按数量归还或报损（不扣押金）及查询流水。鼠标悬停图片可看放大图。'}</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn-secondary" onclick="switchPage('cafeRent')">前往网吧外设租借</button>
         <button class="btn-primary" ${canAdd ? '' : 'disabled'} onclick="openAddPeriModal()">+ 新增外设</button>
       </div>
     </div>
