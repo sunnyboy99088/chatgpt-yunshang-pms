@@ -1136,6 +1136,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a5 5 0 0 0-5 5v3H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2V8a5 5 0 0 0-5-5Zm-3 8V8a3 3 0 1 1 6 0v3H9Zm3 3a1.5 1.5 0 0 1 1 2.62V19h-2v-2.38A1.5 1.5 0 0 1 12 14Z"/></svg>
             修改密码
           </button>
+          <button class="topbar-action" id="topbarAddAccountBtn" type="button" onclick="openCreateAccountModal()" title="创建新的员工或管理员账号" style="display:none;">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4ZM7 20a6 6 0 0 1 12 0H7Zm13-9V8h-3V6h3V3h2v3h3v2h-3v3Z"/></svg>
+            添加账户
+          </button>
         </div>
         <button class="topbar-logout" onclick="logoutToLogin()">退出</button>
       </div>
@@ -2434,6 +2438,8 @@ function roleDisplayName(role) { return role === 'admin' ? '超级管理员' : r
 function syncRoleUi() {
   const badge = document.getElementById('topbarRoleBadge');
   const disp = document.getElementById('topbarUserDisplay');
+  const addAccountBtn = document.getElementById('topbarAddAccountBtn');
+  if (addAccountBtn) addAccountBtn.style.display = state.role === 'admin' ? '' : 'none';
   if (badge) {
     badge.textContent = roleDisplayName(state.role);
     badge.className = 'topbar-role-badge ' + (state.role === 'admin' ? 'topbar-role-admin' : state.role === 'director' ? 'topbar-role-director' : 'topbar-role-cashier');
