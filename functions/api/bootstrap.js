@@ -71,7 +71,7 @@ export async function onRequestGet(context) {
       db.prepare("SELECT * FROM peripheral_incidents WHERE status IN ('pending','repairing') ORDER BY created_time DESC").all(),
       db.prepare("SELECT * FROM peripheral_logs ORDER BY log_time DESC LIMIT 300").all(),
       db.prepare("SELECT * FROM ledger_records ORDER BY biz_date DESC, biz_time DESC").all(),
-      db.prepare("SELECT * FROM cafe_rental_finance_events ORDER BY biz_date DESC, created_at DESC LIMIT 3000").all()
+      db.prepare("SELECT * FROM cafe_rental_finance_events ORDER BY biz_date DESC, created_at DESC").all()
     ]);
 
     const cfgMap = {};
