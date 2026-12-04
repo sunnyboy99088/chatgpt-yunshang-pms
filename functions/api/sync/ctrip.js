@@ -56,9 +56,8 @@ function normalize(raw, now) {
     (orderType === "C" && /取消|cancel/i.test(orderTypeDesc));
   const checkedIn =
     !canceled &&
-    (statusType === "checkin" &&
-      /已入住|已过离店日期/.test(statusDesc) ||
-      /已入住|已过离店日期/.test(statusDesc));
+    /已入住|已过离店日期/.test(statusDesc) &&
+    (!statusType || statusType === "checkin");
   const accepted =
     !canceled && !checkedIn &&
     /已确认|待入住|已接单|确认成功|accepted/i.test(statusText);
@@ -74,6 +73,7 @@ function normalize(raw, now) {
     : 0;
   const cost = Number(
     raw?.totalCostPrice ??
+    raw?.amount ??
     raw?.totalCost ??
     raw?.preTaxCost ??
     raw?.orderRateInfo?.costRateInfo?.finalTotal ??
@@ -84,7 +84,7 @@ function normalize(raw, now) {
   return {
     order_no: orderNo, platform: "携程", status: canceled ? 1 : (checkedIn ? 2 : (accepted ? 0 : 4)),
     platform_status: canceled ? "cancelled" : (checkedIn ? "checked_in" : (accepted ? "accepted" : "unknown")),
-    platform_status_raw: [raw?.orderType,raw?.orderTypeDesc,raw?.orderStatusType,raw?.orderStatusDesc].map(v=>v==null?"":String(v)).join("|"),
+    platform_status_raw: [raw?.orderStatus,raw?.orderStatusType,raw?.orderStatusDesc,raw?.orderType,raw?.orderTypeDesc].map(v=>v==null?"":String(v)).join("|"),
     platform_raw_json: JSON.stringify(raw),
     guest_name: String(raw?.clientName ?? raw?.guestName ?? raw?.guest_name ?? "").trim(),
     id_card: "", phone: "",
