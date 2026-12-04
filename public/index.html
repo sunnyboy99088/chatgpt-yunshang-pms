@@ -2440,7 +2440,7 @@ function syncRoleUi() {
     badge.className = 'topbar-role-badge ' + (state.role === 'admin' ? 'topbar-role-admin' : state.role === 'director' ? 'topbar-role-director' : 'topbar-role-cashier');
   }
   if (disp) {
-    disp.textContent = state.currentUserLabel || '未登录';
+    disp.textContent = state.currentUserLabel ? state.currentUserLabel.replace(/^[^：:]+[：:]\\s*/, '') : '未登录';
   }
   const pageAccess = { settings: ['admin','director'], pricing: ['admin'], roomManage: ['admin','director'], audit: ['admin','director'], stats: ['admin','director','cashier'] };
   document.querySelectorAll('.nav-item[data-page], .m-nav-btn[data-page]').forEach(el => {
