@@ -152,9 +152,8 @@ export async function onRequestPost(context) {
       db.prepare(`UPDATE online_order_rooms
         SET checkin_status='checked_in', room_no=?1, checkin_time=?2,
             checkin_operation_id=?3, updated_at=?2
-        WHERE id=(SELECT id FROM online_order_rooms WHERE order_no=?4 AND checkin_status='pending' ORDER BY slot_no LIMIT 1)
-          AND EXISTS(${roomGate})`)
-        .bind(orderRoom,createdAt,key,order.order_no,...roomGateValues),
+        WHERE id=?4 AND order_no=?5 AND checkin_status='pending' AND EXISTS(${roomGate})`)
+        .bind(orderRoom,createdAt,key,orderRoomUnit.id,order.order_no,...roomGateValues),
       db.prepare(`INSERT INTO online_order_room_history(
           id,order_no,order_room_id,event_type,old_room_no,new_room_no,event_time,operator_id,operator_name,operation_id,note
         )
@@ -195,10 +194,10 @@ export async function onRequestPost(context) {
     db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
       VALUES(?1,?2,CASE WHEN ${commitGate} THEN 'checkin' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9)`)
       .bind(operationId,key,ledgerId,roomId,user.id,user.displayName,user.role,createdAt,JSON.stringify(result),...commitGateValues),
-    db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone)
-      SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkin',?10,?11,?12,?13,?14,?15,0,json_extract((SELECT stay_json FROM rooms WHERE room_no=?5),'$.phone')
+    db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone,ota_platform,ota_order_no,ota_room_unit_id)
+      SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkin',?10,?11,?12,?13,?14,?15,0,json_extract((SELECT stay_json FROM rooms WHERE room_no=?5),'$.phone'),?17,?18,?19
       WHERE EXISTS(SELECT 1 FROM finance_business_operations WHERE idempotency_key=?16)`)
-      .bind(ledgerId,shift.business_date,now.time,shift.shift_name,roomId,guestName,idCard,mode,channel,ledger.desc,ledger.stdFee,ledger.fee,ledger.deposit,user.displayName,ledger.auditStatus,key),
+      .bind(ledgerId,shift.business_date,now.time,shift.shift_name,roomId,guestName,idCard,mode,channel,ledger.desc,ledger.stdFee,ledger.fee,ledger.deposit,user.displayName,ledger.auditStatus,key,order?.platform||'',order?.order_no||'',orderRoomUnit?.id||''),
     db.prepare(`INSERT INTO finance_audit_events(event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
       SELECT ?1,?2,'checkin_posted',?3,?4,?5,?6,?7,?8,?9,?10,?11
       WHERE EXISTS(SELECT 1 FROM ledger_records WHERE id=?2)`)
