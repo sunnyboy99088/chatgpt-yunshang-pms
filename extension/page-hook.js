@@ -16,7 +16,7 @@
   const sanitize = (platform, list) => {
     if (!Array.isArray(list)) return [];
     if (platform === "ctrip") {
-      return list.slice(0, 20).map(o => ({
+      return list.map(o => ({
         orderId: o.orderId,
         clientName: o.clientName,
         roomName: o.roomName,
@@ -33,7 +33,7 @@
         orderTypeDesc: o.orderTypeDesc
       }));
     }
-    return list.slice(0, 10).map(o => ({
+    return list.map(o => ({
       orderId: o.orderId ?? o.orderNo,
       contacts: Array.isArray(o.contacts) ? o.contacts.map(c => ({ name: c?.name })) : [],
       roomName: o.roomName,
@@ -88,7 +88,7 @@
   const emit = (platform, data) => {
     const payload = extract(platform, data);
     if (!payload) return;
-    window.postMessage({ source: "YSPMS_OTA_CAPTURE", payload }, "*");
+    window.postMessage({ source: "YSPMS_OTA_CAPTURE", payload: { ...payload, capturedAt: Date.now() } }, "*");
   };
   const captureRequest = async (platform, input, init) => {
     try {
