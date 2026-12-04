@@ -54,6 +54,7 @@ export async function onRequestGet(context) {
       cfgRes,
       chRes,
       ordersRes,
+      orderRoomsRes,
       catsRes,
       perisRes,
       cafeRes,
@@ -65,6 +66,7 @@ export async function onRequestGet(context) {
       db.prepare("SELECT * FROM system_config").all(),
       db.prepare("SELECT * FROM payment_channels ORDER BY sort_order ASC").all(),
       db.prepare("SELECT * FROM online_orders ORDER BY created_at DESC").all(),
+      db.prepare("SELECT * FROM online_order_rooms ORDER BY order_no, slot_no").all(),
       db.prepare("SELECT * FROM peripheral_categories ORDER BY sort_order ASC").all(),
       db.prepare("SELECT * FROM peripherals ORDER BY rowid ASC").all(),
       db.prepare("SELECT * FROM cafe_rentals ORDER BY rent_time DESC").all(),
@@ -187,6 +189,16 @@ export async function onRequestGet(context) {
       }
     });
 
+    const orderRoomGroups = new Map();
+    (orderRoomsRes.results || []).forEach(unit => {
+      const key = String(unit.order_no);
+      if (!orderRoomGroups.has(key)) orderRoomGroups.set(key, []);
+      orderRoomGroups.get(key).push({
+        id: unit.id, slotNo: Number(unit.slot_no), checkinStatus: unit.checkin_status,
+        roomNo: unit.room_no || "", checkinTime: unit.checkin_time || "", checkoutTime: unit.checkout_time || ""
+      });
+    });
+
     const assembledState = {
       currentShiftName: cfgMap.currentShiftName || "白班",
       currentCashier: cfgMap.currentCashier || "张悦",
@@ -221,7 +233,10 @@ export async function onRequestGet(context) {
       onlineOrders: (ordersRes.results || []).map(o => ({
         orderNo: o.order_no,
         platform: o.platform,
-        status: o.status ?? 0,
+        status: o.status ?? 4,
+        platformStatus: o.platform_status || "unknown",
+        platformStatusRaw: o.platform_status_raw || "",
+        platformRawJson: o.platform_raw_json || "{}",
         guestName: o.guest_name,
         idCard: o.id_card,
         phone: o.phone,
@@ -234,6 +249,10 @@ export async function onRequestGet(context) {
         bookedRooms: o.booked_rooms || 1,
         bookedRooms2: o.booked_rooms_2 || 0,
         redeemedRooms: o.redeemed_rooms || 0,
+        pmsCheckedInRooms: (orderRoomGroups.get(String(o.order_no)) || []).filter(x => ["checked_in","checked_out"].includes(x.checkinStatus)).length,
+        pmsCurrentStayingRooms: (orderRoomGroups.get(String(o.order_no)) || []).filter(x => x.checkinStatus === "checked_in").length,
+        pmsCheckinStatus: (() => { const booked=Math.max(1,Number(o.booked_rooms)||1); const count=(orderRoomGroups.get(String(o.order_no))||[]).filter(x=>["checked_in","checked_out"].includes(x.checkinStatus)).length; return count===0?"not_checked_in":(count>=booked?"fully_checked_in":"partially_checked_in"); })(),
+        orderRooms: orderRoomGroups.get(String(o.order_no)) || [],
         platformStayRange: o.platform_stay_range || "",
         actualStayRange: o.actual_stay_range || ""
       })),
