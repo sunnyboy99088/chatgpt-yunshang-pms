@@ -77,7 +77,8 @@ export async function onRequestPost(context) {
     const orderNo = String(body?.orderNo || "").trim().slice(0, 100);
     if (!orderNo) return fail("请选择线上订单");
     order = await db.prepare("SELECT * FROM online_orders WHERE order_no=?1").bind(orderNo).first();
-    if (!order || Number(order.used) !== 0 || Number(order.status) !== 0 || (String(order.reserved_room || "") && String(order.reserved_room) !== roomId)) return fail("线上订单不存在、已取消、已核销或已被其他房间预订", 409);
+    const platformStatus=String(order?.platform_status||({0:"accepted",1:"cancelled",2:"checked_in",3:"new",4:"unknown"})[Number(order?.status)]||"unknown");
+    if (!order || !["accepted","checked_in"].includes(platformStatus) || Number(order.redeemed_rooms||0)>=Number(order.booked_rooms||1) || (String(order.reserved_room || "") && String(order.reserved_room) !== roomId)) return fail("线上订单平台状态无效、PMS已登记全部房间或已被其他房间预订", 409);
     const platform = String(body?.platform || "").trim();
     if (platform && platform !== String(order.platform)) return fail("线上平台与订单不一致", 409);
     guestName = String(order.guest_name || guestNameInput).trim();
@@ -115,14 +116,14 @@ export async function onRequestPost(context) {
       .bind(JSON.stringify(stay), marker, roomId)
   ];
   if (order) {
-    statements.push(db.prepare("UPDATE online_orders SET reserved_room=?1,updated_at=?2 WHERE order_no=?3 AND used=0 AND status=0 AND (reserved_room='' OR reserved_room=?1)")
+    statements.push(db.prepare("UPDATE online_orders SET reserved_room=?1,updated_at=?2 WHERE order_no=?3 AND platform_status IN ('accepted','checked_in') AND redeemed_rooms<booked_rooms AND (reserved_room='' OR reserved_room=?1)")
       .bind(roomId, createdAt, order.order_no));
   }
   if (ledger) {
     statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone)
       SELECT ?1,?2,?3,?4,?5,?6,?7,'offline',?8,'reserve',?9,?10,?11,?12,?13,'pending',0,json_extract((SELECT stay_json FROM rooms WHERE room_no=?5),'$.phone')
       WHERE EXISTS(SELECT 1 FROM rooms WHERE room_no=?14 AND status='reserved' AND updated_at=?15)
-      ${order ? "AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?16 AND reserved_room=?14 AND used=0 AND status=0 AND updated_at=?17)" : ""}`)
+      ${order ? "AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?16 AND reserved_room=?14 AND platform_status IN ('accepted','checked_in') AND redeemed_rooms<booked_rooms AND updated_at=?17)" : ""}`)
       .bind(...(order
         ? [ledgerId, shift.business_date, now.time, shift.shift_name, roomId, guestName, idCard, channel, ledger.desc, ledger.stdFee, fee, deposit, cashier, roomId, marker, order.order_no, createdAt]
         : [ledgerId, shift.business_date, now.time, shift.shift_name, roomId, guestName, idCard, channel, ledger.desc, ledger.stdFee, fee, deposit, cashier, roomId, marker])));
@@ -136,7 +137,7 @@ export async function onRequestPost(context) {
   statements.push(db.prepare(`INSERT INTO finance_business_operations(operation_id,idempotency_key,operation_type,ledger_id,room_id,operator_id,operator_name,operator_role,created_at,result_json)
     SELECT ?1,?2,CASE WHEN EXISTS(SELECT 1 FROM rooms WHERE room_no=?4 AND status='reserved' AND updated_at=?10)
       AND (?11='' OR EXISTS(SELECT 1 FROM ledger_records WHERE id=?11))
-      AND (?12='' OR EXISTS(SELECT 1 FROM online_orders WHERE order_no=?12 AND reserved_room=?4 AND used=0 AND status=0 AND updated_at=?13))
+      AND (?12='' OR EXISTS(SELECT 1 FROM online_orders WHERE order_no=?12 AND reserved_room=?4 AND platform_status IN ('accepted','checked_in') AND redeemed_rooms<booked_rooms AND updated_at=?13))
       THEN 'reservation' ELSE NULL END,?3,?4,?5,?6,?7,?8,?9`)
     .bind(operationId, key, ledgerId || `NO_LEDGER_${key}`, roomId, user.id, user.displayName, user.role, createdAt, JSON.stringify(result), marker, ledgerId, order?.order_no || "", createdAt));
   try {
