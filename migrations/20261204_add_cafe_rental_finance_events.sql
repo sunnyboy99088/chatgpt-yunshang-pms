@@ -14,3 +14,9 @@ CREATE TABLE IF NOT EXISTS cafe_rental_finance_events (
 
 CREATE INDEX IF NOT EXISTS idx_cafe_rental_finance_shift
   ON cafe_rental_finance_events(biz_date, shift_name, handover_id);
+
+ALTER TABLE cafe_rental_finance_events ADD COLUMN guest_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE cafe_rental_finance_events ADD COLUMN machine_no TEXT NOT NULL DEFAULT '';
+ALTER TABLE cafe_rental_finance_events ADD COLUMN peri_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE cafe_rental_finance_events ADD COLUMN qty INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE cafe_rental_finance_events ADD COLUMN operator TEXT NOT NULL DEFAULT '';
