@@ -1,8 +1,8 @@
 import { jsonResp, getAuthenticatedUser, hashPassword, generateRandomHex } from "../_auth.js";
 const fail=(error,status=400)=>jsonResp({ok:false,error},status);
-const isManager=u=>u.role==="admin"||u.role==="director";
+const isSuperAdmin=u=>u.role==="admin";
 export async function onRequestGet(context){
- const user=await getAuthenticatedUser(context);if(!user)return fail("请先登录",401);if(!isManager(user))return fail("无权查看员工账号",403);
+ const user=await getAuthenticatedUser(context);if(!user)return fail("请先登录",401);if(!isSuperAdmin(user))return fail("仅超级管理员可管理员工账号",403);
  const res=await context.env.DB.prepare("SELECT id,username,display_name,role,enabled,created_at FROM users ORDER BY created_at ASC").all();
  return jsonResp({ok:true,users:(res.results||[]).map(u=>({id:u.id,username:u.username,displayName:u.display_name,role:u.role,enabled:!!u.enabled,createdAt:u.created_at}))});
 }
@@ -15,13 +15,13 @@ export async function onRequestPost(context){
   if(action==="reset_password"){
    const id=String(b.id||user.id),pwd=String(b.newPassword||"");if(pwd.length<6)return fail("新密码至少需要6位");
    const target=await db.prepare("SELECT id,role FROM users WHERE id=?1").bind(id).first();if(!target)return fail("员工账号不存在",404);
-   const allowed=id===user.id||user.role==="admin"||(user.role==="director"&&target.role==="cashier");if(!allowed)return fail("无权重置该员工密码",403);
+   const allowed=id===user.id||user.role==="admin";if(!allowed)return fail("无权重置该员工密码",403);
    const salt=generateRandomHex(16),hash=await hashPassword(pwd,salt);
    await db.batch([db.prepare("UPDATE users SET password_salt=?1,password_hash=?2 WHERE id=?3").bind(salt,hash,id),db.prepare("DELETE FROM user_sessions WHERE user_id=?1").bind(id),bumpVersion()]);
    return jsonResp({ok:true,sessionCleared:true});
   }
   if(action==="create"){
-   if(!isManager(user))return fail("无权创建员工账号",403);
+   if(!isSuperAdmin(user))return fail("仅超级管理员可创建员工账号",403);
    const username=String(b.username||"").trim(),displayName=String(b.displayName||"").trim(),password=String(b.password||"");
    const role=user.role==="director"?"cashier":(["cashier","director","admin"].includes(b.role)?b.role:"cashier");
    if(!username||!displayName||password.length<6)return fail("账号、姓名不能为空，初始密码至少6位");
