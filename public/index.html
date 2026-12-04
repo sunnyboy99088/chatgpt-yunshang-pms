@@ -5474,11 +5474,15 @@ async function submitCafeRent() {
       const x=items[i];let fee;
       if(waiveAll)fee=0;else if(i===items.length-1)fee=Math.max(0,Math.round((total-allocated)*100)/100);else{fee=Math.round(x.itemRaw*ratio*100)/100;allocated+=fee;}
       const data=await callPeripheralServerAction({action:'cafe_borrow',bulk:checked.length>1,periId:x.p.id,qty:x.qty,guestName,machineNo,idCard,phone,deposit:i===0?deposit:0,channel,rentFee:fee});
-      state.cafeRentals.unshift(data.rental);done++;
+      state.cafeRentals.unshift(data.rental);
+      if(data.financeEvent)state.cafeRentalFinanceEvents.unshift(data.financeEvent);
+      const livePeri=state.peripherals.find(p=>p.id===x.p.id);
+      if(livePeri&&data.peripheral)livePeri.available=Number(data.peripheral.available);
+      done++;
     }
-    await refreshPeripheralServerState();
     await loadTopbarShiftContext();
     renderAll();
+    if(state.currentPage==='handover')await refreshHandoverPageSnapshot(true);
     showToast(`网吧 ${machineNo}机 已借出 ${done} 种外设，实收租金 ¥${total.toFixed(2)}`,'success');
   }catch(e){showToast(e.message+`。已成功提交 ${done} 种，请刷新核对，避免重复提交。`,'error');}
 }
@@ -5502,6 +5506,24 @@ function getCafeRentalBusinessPeriod(rawTime) {
 }
 
 // ==================== 4. 前台交接班 ====================
+let __pmsHandoverSnapshot = null;
+let __pmsHandoverSnapshotAt = 0;
+let __pmsHandoverSnapshotPromise = null;
+async function refreshHandoverPageSnapshot(force = false) {
+  if (__pmsHandoverSnapshotPromise) return __pmsHandoverSnapshotPromise;
+  if (!force && __pmsHandoverSnapshot && Date.now() - __pmsHandoverSnapshotAt < 1500) return __pmsHandoverSnapshot;
+  __pmsHandoverSnapshotPromise = (async () => {
+    const response = await fetch('/api/finance/handover', {cache:'no-store'});
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.ok) throw new Error(data.error || '读取本班实时账目失败');
+    __pmsHandoverSnapshot = data; __pmsHandoverSnapshotAt = Date.now();
+    state.currentBusinessDate = data.shift.businessDate; state.currentShiftName = data.shift.shiftName;
+    return data;
+  })();
+  try { return await __pmsHandoverSnapshotPromise; }
+  catch (error) { console.error('交班页实时数据刷新失败',error); return null; }
+  finally { __pmsHandoverSnapshotPromise = null; if(state.isLoggedIn && state.currentPage==='handover') renderHandoverPage(false); }
+}
 function computeCurrentShiftSummary() {
   const businessDate = state.currentBusinessDate || SYS_TODAY_STR;
   const shiftName = state.currentShiftName;
@@ -5521,34 +5543,37 @@ function computeCurrentShiftSummary() {
   const cafeTableRows = cafeRows.map(e => ({ isCafeRental:true,roomId:'',machineNo:e.machineNo||'',guestName:e.guestName||'',idCard:'',payMode:'offline',channel:e.channel||'',desc:e.eventKind==='deposit_refunded'?'网吧外设押金退还':`网吧外设租借 · ${e.periName||'外设'} ×${e.qty||1}`,fee:Number(e.amount||0),deposit:Number(e.deposit||0),date:e.bizDate,time:String(e.createdAt||'').slice(11,19),checkoutTime:'',cashier:e.operator||'',bizType:'cafe_rental' }));
   return { shiftLedgers, offlineNet, onlineTotal, depositNet, cafeShiftRent, sortedRows:shiftLedgers.concat(cafeTableRows).sort((a,b) => String((a.date||'')+' '+(a.time||'')).localeCompare(String((b.date||'')+' '+(b.time||'')))) };
 }
-
-function renderHandoverPage() {
+function renderHandoverPage(allowRefresh = true) {
   const attributionBtn = document.getElementById('shiftAttributionBtn');
   if (attributionBtn) attributionBtn.style.display = state.role === 'admin' ? '' : 'none';
-  const { shiftLedgers, offlineNet, onlineTotal, depositNet, cafeShiftRent, sortedRows } = computeCurrentShiftSummary();
-  const sorted = sortedRows;
+  const businessDate = state.currentBusinessDate || SYS_TODAY_STR, shiftName = state.currentShiftName;
+  const snap = __pmsHandoverSnapshot;
+  const ready = snap && snap.shift && snap.shift.businessDate === businessDate && snap.shift.shiftName === shiftName;
+  if (allowRefresh && (!ready || Date.now() - __pmsHandoverSnapshotAt > 1500)) refreshHandoverPageSnapshot();
+  if (!ready) {
+    document.getElementById('handoverKpiGrid').innerHTML = '<div class="kpi-card" style="grid-column:1/-1"><div class="kpi-label">正在读取服务端本班账目…</div><div class="kpi-sub">正在直接核对 D1 最新流水，不使用旧页面缓存金额。</div></div>';
+    document.getElementById('handoverMetaInfo').textContent = '正在读取本班营业日期、班次和实时流水…';
+    document.getElementById('handoverTableBody').innerHTML = '<tr><td colspan="11" style="text-align:center;color:#64748B;padding:22px;">正在读取本班营业流水…</td></tr>';
+    return;
+  }
+  const summary = snap.summary || {}, sorted = snap.rows || [];
+  const offlineNet = Number(summary.offlineNet||0), onlineTotal = Number(summary.onlineTotal||0), depositNet = Number(summary.depositNet||0), cafeShiftRent = Number(summary.cafeRentTotal||0);
   document.getElementById('handoverKpiGrid').innerHTML = `
     <div class="kpi-card"><div class="kpi-label"><span>线下实收（含外设租金）</span><span class="badge ch-offline">线下</span></div><div class="kpi-val" style="color:#4F46E5;">¥${offlineNet.toFixed(2)}</div><div class="kpi-sub">含房费、外设租金及补差退差净额</div></div>
     <div class="kpi-card"><div class="kpi-label"><span>本班线上核销总额</span><span class="badge ch-meituan">线上</span></div><div class="kpi-val" style="color:#0369A1;">¥${onlineTotal.toFixed(2)}</div><div class="kpi-sub">美团/携程/抖音/高德底价</div></div>
     <div class="kpi-card"><div class="kpi-label"><span>本班网吧外设租金</span><span class="badge ch-cafe">网吧外设</span></div><div class="kpi-val" style="color:#059669;">¥${cafeShiftRent.toFixed(2)}</div><div class="kpi-sub">按租借发生班次统计</div></div>
     <div class="kpi-card"><div class="kpi-label"><span>本班押金（含外设押金）</span><span class="badge badge-cleaning">押金</span></div><div class="kpi-val">¥${depositNet.toFixed(2)}</div><div class="kpi-sub">客房及外设押金收退净额，独立核算</div></div>
   `;
-  document.getElementById('handoverMetaInfo').textContent = `营业日：${state.currentBusinessDate || SYS_TODAY_STR} · 当前班次：${state.currentShiftName} · 当班收银员：${state.currentCashier} · 流水笔数：${sorted.length} 笔`;
+  document.getElementById('handoverMetaInfo').textContent = `营业日：${snap.shift.businessDate} · 当前班次：${snap.shift.shiftName} · 当班收银员：${state.currentCashier} · 流水笔数：${sorted.length} 笔`;
   document.getElementById('handoverTableBody').innerHTML = sorted.map(l => `
-    <tr>
-      <td><strong>${l.isCafeRental ? `${l.machineNo}机` : `${l.roomId}房`}</strong></td>
-      <td>${l.guestName || '—'}</td>
-      <td>${l.idCard || '—'}</td>
+    <tr><td><strong>${l.isCafeRental ? `${l.machineNo||''}机` : `${l.roomId}房`}</strong></td>
+      <td>${l.guestName || '—'}</td><td>${l.idCard || '—'}</td>
       <td><span class="badge ${getChannelBadgeClass(l.channel)}">${l.payMode === 'offline' ? '线下·' + l.channel : '线上·' + l.channel}</span></td>
-      <td>${l.desc}</td>
-      <td><strong style="color:${l.fee < 0 ? '#DC2626' : '#0F172A'}">${l.fee < 0 ? '-¥' + Math.abs(l.fee).toFixed(2) : '¥' + Number(l.fee||0).toFixed(2)}</strong></td>
-      <td>¥${Number(l.deposit||0).toFixed(2)}</td>
-      <td>${formatFullDateTimeStr(l.date + ' ' + l.time)}</td>
-      <td>${l.isCafeRental ? '—' : getLedgerExpectedCheckout(l)}</td>
-      <td>${l.cashier || '—'}</td>
-      <td>${!l.isCafeRental && state.role === 'admin' && ['checkin','extend','swap_up','swap_down'].includes(l.bizType) && state.rooms.some(r => r.id === l.roomId && r.status === 'occupied') ? `<button class="btn-secondary btn-sm" onclick="showActualCheckoutCorrection('${String(l.id).replace(/'/g, '')}')">修正退房时间</button>` : '—'}</td>
-    </tr>
-  `).join('') || '<tr><td colspan="11" style="text-align:center;color:#94A3B8;padding:18px;">本班暂无未锁定流水</td></tr>';
+      <td>${l.desc}</td><td><strong style="color:${l.fee < 0 ? '#DC2626' : '#0F172A'}">${l.fee < 0 ? '-¥' + Math.abs(l.fee).toFixed(2) : '¥' + Number(l.fee||0).toFixed(2)}</strong></td>
+      <td>¥${Number(l.deposit||0).toFixed(2)}</td><td>${formatFullDateTimeStr(l.date + ' ' + l.time)}</td>
+      <td>${l.isCafeRental ? '—' : getLedgerExpectedCheckout(l)}</td><td>${l.cashier || '—'}</td>
+      <td>${!l.isCafeRental && state.role === 'admin' && ['checkin','extend','swap_up','swap_down'].includes(l.bizType) && state.rooms.some(r => r.id === l.roomId && r.status === 'occupied') ? `<button class="btn-secondary btn-sm" onclick="showActualCheckoutCorrection('${String(l.id).replace(/'/g, '')}')">修正退房时间</button>` : '—'}</td></tr>
+  `).join('') || '<tr><td colspan="11" style="text-align:center;color:#94A3B8;padding:18px;">本班暂无未交班流水</td></tr>';
 }
 function getLedgerExpectedCheckout(ledgerItem) {
   if (!ledgerItem) return '—';
@@ -6541,20 +6566,28 @@ async function restoreExistingAuthSession() {
 }
 
 setInterval(async () => {
-  if (!state.isLoggedIn) return;
-  const anyModalOpen = document.querySelector('.modal-backdrop.open');
-  if (anyModalOpen) return;
+  if (!state.isLoggedIn || window.__pmsCafeRentSubmitting || window.__pmsBootstrapPollBusy) return;
+  if (document.querySelector('.modal-backdrop.open')) return;
+  window.__pmsBootstrapPollBusy = true;
   try {
-    const res = await fetch('/api/bootstrap', { cache: 'no-store' });
+    const vr = await fetch('/api/version',{cache:'no-store'});
+    if (!vr.ok) return;
+    const vd = await vr.json();
+    if (!vd.ok || !vd.version || String(vd.version) === String(__pmsDbVersion)) return;
+    const res = await fetch('/api/bootstrap',{cache:'no-store'});
     if (res.status === 401) return;
     const data = await res.json();
-    if (data && data.ok && data.initialized && data.state && data.version && data.version !== __pmsDbVersion) {
-      __pmsDbVersion = data.version;
-      applyServerStatePreservingSession(data.state);
-      renderAll();
+    if (data && data.ok && data.initialized && data.state && data.version) {
+      if (String(data.version) !== String(__pmsDbVersion)) {
+        __pmsDbVersion = String(data.version); applyServerStatePreservingSession(data.state); renderAll();
+      }
     }
-  } catch (e) {}
+  } catch (e) { console.warn('轻量版本轮询失败',e); }
+  finally { window.__pmsBootstrapPollBusy = false; }
 }, 4000);
+if (!window.__pmsHandoverPollTimer) window.__pmsHandoverPollTimer = setInterval(() => {
+  if (state.isLoggedIn && state.currentPage === 'handover' && !document.querySelector('.modal-backdrop.open')) refreshHandoverPageSnapshot();
+}, 1500);
   
 (function () {
   const el = document.getElementById('realtime-clock');
