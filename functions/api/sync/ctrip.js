@@ -50,17 +50,18 @@ function normalize(raw, now) {
   // 携程状态必须联合判断类型与描述，不能单独依赖 orderStatus 数字。
   // CheckIn +「已入住」或「已过离店日期」均属于入住类平台订单；
   // 「已过离店日期」通常是前台未及时在携程后台确认入住，不是取消。
+  const configuredStatus = String(raw?._configuredStatus || "").trim().toLowerCase();
   const canceled =
-    statusType === "canceled" ||
+    configuredStatus === "cancelled" || statusType === "canceled" ||
     /已取消|取消\s*[-—]?\s*过时|作废|cancel(?:ed|led)?/i.test(statusDesc) ||
     (orderType === "C" && /取消|cancel/i.test(orderTypeDesc));
   const checkedIn =
-    !canceled &&
+    !canceled && (configuredStatus === "checked_in" ||
     /已入住|已过离店日期/.test(statusDesc) &&
-    (!statusType || statusType === "checkin");
+    (!statusType || statusType === "checkin"));
   const accepted =
-    !canceled && !checkedIn &&
-    /已确认|待入住|已接单|确认成功|accepted/i.test(statusText);
+    !canceled && !checkedIn && (configuredStatus === "accepted" ||
+    /已确认|待入住|已接单|确认成功|accepted/i.test(statusText));
   const arrival = dateOnly(raw?.arrival ?? raw?.checkInDate);
   const departure = dateOnly(raw?.departure ?? raw?.checkOutDate);
   const quantity = Math.min(100, Math.max(1, parseInt(raw?.quantity ?? raw?.roomQuantity ?? 1,10) || 1));
