@@ -4,7 +4,7 @@
 
   const lastRequest = { meituan: null, ctrip: null };
   let ctripDetailTemplate = null;
-  let ctripRuntimeConfig = { detailPath: "/restapi/soa2/27204/getOrderDetail", listPath: "orderList" };
+  let ctripRuntimeConfig = { detailPath: "/restapi/soa2/27204/getOrderDetail", listPath: "orderList", fields: {}, costPriority: [], statusRules: [] };
   const getPath = (obj, path) => String(path || "").split(".").reduce((v,k) => v == null ? undefined : v[k], obj);
   let lastKnownHotelId = "";
   let lastCtripList = [];
@@ -30,39 +30,53 @@
     : Array.isArray(data?.data?.orderList) ? data.data.orderList
     : Array.isArray(data?.orders) ? data.orders : null;
   const ctripDetail = data => data?.detail || data?.data?.detail || null;
-  const ctripCost = detail => {
-    const direct = Number(detail?.totalCost);
-    if (Number.isFinite(direct) && direct >= 0 && detail?.totalCost != null && detail.totalCost !== "") return direct;
-    const finalTotal = Number(detail?.orderRateInfo?.costRateInfo?.finalTotal);
-    if (Number.isFinite(finalTotal) && finalTotal >= 0 && detail?.orderRateInfo?.costRateInfo?.finalTotal != null) return finalTotal;
-    if (Array.isArray(detail?.orderRoomPrices)) {
-      const sum = detail.orderRoomPrices.reduce((total, item) => {
-        const cost = Number(item?.costPrice);
-        const quantity = Math.max(1, Number(item?.quantity) || 1);
-        return total + (Number.isFinite(cost) && cost >= 0 ? cost * quantity : 0);
-      }, 0);
-      if (sum > 0) return sum;
+  const configuredValue = (obj, key) => {
+    const paths = ctripRuntimeConfig.fields?.[key];
+    for (const path of (Array.isArray(paths) ? paths : [key])) {
+      const value = getPath(obj, path);
+      if (value !== undefined && value !== null && value !== "") return value;
     }
-    const preTax = Number(detail?.preTaxCost);
-    return Number.isFinite(preTax) && preTax >= 0 && detail?.preTaxCost != null ? preTax : undefined;
+    return undefined;
+  };
+  const ctripCost = detail => {
+    const priorities = Array.isArray(ctripRuntimeConfig.costPriority) && ctripRuntimeConfig.costPriority.length
+      ? ctripRuntimeConfig.costPriority
+      : ["totalCost","orderRateInfo.costRateInfo.finalTotal","orderRoomPrices.costPrice*quantity","preTaxCost"];
+    for (const rule of priorities) {
+      let value;
+      if (rule === "orderRoomPrices.costPrice*quantity") {
+        if (Array.isArray(detail?.orderRoomPrices)) {
+          const sum = detail.orderRoomPrices.reduce((total,item) => {
+            const cost=Number(item?.costPrice), qty=Math.max(1,Number(item?.quantity)||1);
+            return total + (Number.isFinite(cost)&&cost>=0 ? cost*qty : 0);
+          },0);
+          if (sum > 0) return sum;
+        }
+        continue;
+      }
+      value = getPath(detail, rule);
+      const n = Number(value);
+      if (value !== undefined && value !== null && value !== "" && Number.isFinite(n) && n >= 0) return n;
+    }
+    return undefined;
   };
   const sanitize = (platform, list, verifiedDetail = false) => {
     if (!Array.isArray(list)) return [];
     if (platform === "ctrip") {
       return list.map(o => ({
-        orderId: o.orderId ?? o.orderID,
-        formID: o.formID ?? o.formId,
-        hotel: o.hotel ?? o.hotelID ?? o.hotelId,
-        clientName: o.clientName,
-        roomName: o.roomName,
-        quantity: o.quantity,
-        arrival: o.arrival,
-        departure: o.departure,
-        liveDays: o.liveDays ?? o.nights,
+        orderId: configuredValue(o,"orderId") ?? o.orderId ?? o.orderID,
+        formID: configuredValue(o,"formID") ?? o.formID ?? o.formId,
+        hotel: configuredValue(o,"hotel") ?? o.hotel ?? o.hotelID ?? o.hotelId,
+        clientName: configuredValue(o,"guestName") ?? o.clientName,
+        roomName: configuredValue(o,"roomName") ?? o.roomName,
+        quantity: configuredValue(o,"quantity") ?? o.quantity,
+        arrival: configuredValue(o,"arrival") ?? o.arrival,
+        departure: configuredValue(o,"departure") ?? o.departure,
+        liveDays: configuredValue(o,"nights") ?? o.liveDays ?? o.nights,
         totalCostPrice: verifiedDetail ? ctripCost(o) : undefined,
         _detailVerified: verifiedDetail,
-        orderStatusType: o.orderStatusType,
-        orderStatusDesc: o.orderStatusDesc,
+        orderStatusType: configuredValue(o,"statusType") ?? o.orderStatusType,
+        orderStatusDesc: configuredValue(o,"statusDesc") ?? o.orderStatusDesc,
         orderType: o.orderType,
         orderTypeDesc: o.orderTypeDesc
       }));
@@ -240,7 +254,7 @@
     return xhrSend.call(this, body);
   };
 
-  window.addEventListener("message", event => { if (event.source === window && event.data?.source === "YSPMS_CTRIP_CONFIG" && event.data.config) { const c=event.data.config; if(typeof c.detailPath==="string"&&c.detailPath.startsWith("/")) ctripRuntimeConfig.detailPath=c.detailPath; if(typeof c.listPath==="string"&&c.listPath.trim()) ctripRuntimeConfig.listPath=c.listPath; } });
+  window.addEventListener("message", event => { if (event.source === window && event.data?.source === "YSPMS_CTRIP_CONFIG" && event.data.config) { const c=event.data.config; if(typeof c.detailPath==="string"&&c.detailPath.startsWith("/")) ctripRuntimeConfig.detailPath=c.detailPath; if(typeof c.listPath==="string"&&c.listPath.trim()) ctripRuntimeConfig.listPath=c.listPath; if(c.fields&&typeof c.fields==="object") ctripRuntimeConfig.fields=c.fields; if(Array.isArray(c.costPriority)) ctripRuntimeConfig.costPriority=c.costPriority; if(Array.isArray(c.statusRules)) ctripRuntimeConfig.statusRules=c.statusRules; } });
   window.addEventListener("message", async event => {
     if (event.source !== window || event.data?.source !== "YSPMS_OTA_CONTROL") return;
     const platform = event.data.platform;
