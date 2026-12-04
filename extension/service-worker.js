@@ -14,6 +14,17 @@ chrome.alarms.onAlarm.addListener(async alarm => {
   const tabs = await chrome.tabs.query({ url: [
     "https://*.meituan.com/*", "https://ebooking.ctrip.com/*"
   ] });
+  if (s.autoRefreshPages) {
+    // 真正刷新已打开的平台后台标签页；刷新后网页会重新发起订单列表请求，
+    // content script/page hook 会重新捕获列表并同步。
+    for (const tab of tabs) {
+      if (!tab.id) continue;
+      try { await chrome.tabs.reload(tab.id); } catch {}
+    }
+    await chrome.storage.local.set({ lastPageRefreshAt: Date.now(), lastPageRefreshCount: tabs.length });
+    return;
+  }
+  // 默认保留原有轻量模式：不刷新整个页面，只重放最近捕获的列表请求。
   for (const tab of tabs) {
     const platform = String(tab.url || "").includes("ebooking.ctrip.com") ? "ctrip" : "meituan";
     try { await chrome.tabs.sendMessage(tab.id, { type: "REFRESH_OTA", platform }); } catch {}
