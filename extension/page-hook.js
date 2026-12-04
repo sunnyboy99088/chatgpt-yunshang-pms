@@ -93,19 +93,49 @@
         orderTypeDesc: o.orderTypeDesc
       }));
     }
+    const cfg = meituanRuntimeConfig;
+    const value = (o, key, fallback) => {
+      const paths = cfg.fields?.[key];
+      for (const path of (Array.isArray(paths) ? paths : (pathString(paths) ? [paths] : []))) {
+        const found = getPath(o, path);
+        if (found !== undefined && found !== null && found !== "") return found;
+      }
+      return fallback;
+    };
+    const pathString = v => typeof v === "string" && v.length > 0;
+    const cost = o => {
+      for (const rule of (Array.isArray(cfg.costPriority) ? cfg.costPriority : [])) {
+        const found = getPath(o, rule);
+        if (found !== undefined && found !== null && found !== "" && Number.isFinite(Number(found)) && Number(found) >= 0) return Number(found);
+      }
+      return value(o, "price", o.realFloorPrice);
+    };
+    const status = o => {
+      const type = String(value(o, "statusType", o.status ?? o.checkInStatus ?? "")).trim();
+      const desc = String(value(o, "statusDesc", o.orderDisplayLabel ?? "")).trim();
+      for (const rule of (Array.isArray(cfg.statusRules) ? cfg.statusRules : [])) {
+        const typeOk = !rule.type || String(rule.type).toLowerCase() === type.toLowerCase();
+        const descriptions = Array.isArray(rule.descriptions) ? rule.descriptions : [];
+        if (typeOk && descriptions.some(x => desc.includes(String(x)))) return String(rule.result || "");
+      }
+      return "";
+    };
     return list.map(o => ({
-      orderId: o.orderId ?? o.orderNo,
+      orderId: value(o, "orderId", o.orderId ?? o.orderNo),
       contacts: Array.isArray(o.contacts) ? o.contacts.map(c => ({ name: c?.name })) : [],
-      roomName: o.roomName,
-      roomCount: o.roomCount,
-      checkInDateString: o.checkInDateString,
-      checkOutDateString: o.checkOutDateString,
-      realFloorPrice: o.realFloorPrice,
-      status: o.status,
-      checkInStatus: o.checkInStatus,
-      appointmentStatus: o.appointmentStatus,
-      orderDisplayLabel: o.orderDisplayLabel,
-      bookingTimeString: o.bookingTimeString,
+      guestName: value(o, "guestName", o.guestName ?? o.guest_name),
+      roomName: value(o, "roomName", o.roomName),
+      roomTypeHint: value(o, "roomTypeHint", o.roomTypeHint ?? o.room_type),
+      roomCount: value(o, "quantity", value(o, "roomCount", o.roomCount ?? o.rooms)),
+      checkInDateString: value(o, "arrival", o.checkInDateString ?? o.checkInDate),
+      checkOutDateString: value(o, "departure", o.checkOutDateString ?? o.checkOutDate),
+      realFloorPrice: cost(o),
+      status: value(o, "status", o.status),
+      checkInStatus: value(o, "checkInStatus", o.checkInStatus),
+      appointmentStatus: value(o, "appointmentStatus", o.appointmentStatus),
+      orderDisplayLabel: value(o, "statusDesc", o.orderDisplayLabel),
+      _configuredStatus: status(o),
+      bookingTimeString: value(o, "createdAt", o.bookingTimeString ?? o.aptCreatTimeString),
       partRefundInfo: o.partRefundInfo ? { totalRoomNightCount: o.partRefundInfo.totalRoomNightCount } : undefined
     }));
   };
