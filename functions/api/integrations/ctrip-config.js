@@ -3,6 +3,7 @@ import { jsonResp, getAuthenticatedUser } from "../../_auth.js";
 const KEY = "ota_ctrip_interface_rules";
 const DEFAULT_CONFIG = {
   detailPath: "/restapi/soa2/27204/getOrderDetail",
+  listEndpointPath: "",
   listPath: "orderList",
   fields: {
     orderId: ["orderId","orderID","detail.orderID","detail.orderId"],
@@ -28,14 +29,16 @@ const DEFAULT_CONFIG = {
 function safeConfig(input) {
   const value = input && typeof input === "object" ? input : {};
   const detailPath = String(value.detailPath ?? DEFAULT_CONFIG.detailPath).trim();
+  const listEndpointPath = String(value.listEndpointPath ?? DEFAULT_CONFIG.listEndpointPath).trim();
   const listPath = String(value.listPath ?? DEFAULT_CONFIG.listPath).trim();
   if (!detailPath.startsWith("/") || detailPath.length > 300) throw new Error("详情接口路径必须以 / 开头，且不超过300字符");
-  if (!listPath || listPath.length > 200) throw new Error("列表字段路径不能为空且不超过200字符");
+  if (listEndpointPath.length > 300 || (listEndpointPath && !listEndpointPath.startsWith("/"))) throw new Error("列表接口路径必须为空或以 / 开头，且不超过300字符");
+  if (!listPath || listPath.length > 200) throw new Error("列表响应字段路径不能为空且不超过200字符");
   const fields = value.fields && typeof value.fields === "object" ? value.fields : DEFAULT_CONFIG.fields;
   const costPriority = Array.isArray(value.costPriority) ? value.costPriority : DEFAULT_CONFIG.costPriority;
   const statusRules = Array.isArray(value.statusRules) ? value.statusRules : DEFAULT_CONFIG.statusRules;
   if (JSON.stringify(fields).length > 12000 || JSON.stringify(costPriority).length > 3000 || JSON.stringify(statusRules).length > 6000) throw new Error("规则配置过长");
-  return { detailPath, listPath, fields, costPriority, statusRules };
+  return { detailPath, listEndpointPath, listPath, fields, costPriority, statusRules };
 }
 
 async function readConfig(db) {
