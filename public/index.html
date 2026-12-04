@@ -5663,26 +5663,23 @@ function renderStatsPage() {
     if (dim === 'shift') return l.date === dayVal && (shiftVal === 'ALL' || l.shift === shiftVal);
     return true;
   });
-
-  let offlineRev = 0;
-  let onlineRev = 0;
-  let refundSum = 0;
-  let depositSum = 0;
-
-  matched.forEach(l => {
-    if (l.payMode === 'offline') offlineRev += l.fee;
-    else onlineRev += l.fee;
-    if (l.fee < 0) refundSum += Math.abs(l.fee);
-    depositSum += (l.deposit || 0);
-  });
-
-  const cafeRev = state.cafeRentals
-    .filter(c => dim === 'day' ? c.rentTime.startsWith(dayVal) : dim === 'month' ? c.rentTime.startsWith(monthVal) : false)
-    .reduce((s, c) => s + (c.rentFee || 0), 0);
-
+  const allCafeEvents = state.cafeRentalFinanceEvents || [];
+  const matchesPeriod = e => dim === 'day' ? e.bizDate === dayVal : dim === 'month' ? String(e.bizDate||'').startsWith(monthVal) : dim === 'shift' ? e.bizDate === dayVal && (shiftVal === 'ALL' || e.shiftName === shiftVal) : true;
+  const matchedCafeEvents = allCafeEvents.filter(matchesPeriod);
+  const knownRentalIds = new Set(allCafeEvents.filter(e => ['rental_posted','legacy_rental_posted'].includes(e.eventKind)).map(e => e.rentalId));
+  const legacyCafeRows = (state.cafeRentals || []).filter(c => !knownRentalIds.has(c.id)).map(c => {
+    const period = getCafeRentalBusinessPeriod(c.rentTime);
+    return { eventId:'legacy-active:'+c.id,rentalId:c.id,eventKind:'legacy_rental_posted',amount:Number(c.rentFee||0),deposit:Number(c.deposit||0),channel:c.channel,bizDate:period.bizDate,shiftName:period.shiftName,createdAt:c.rentTime,guestName:c.guestName,machineNo:c.machineNo,periName:c.periName,qty:c.qty,operator:c.operator||'' };
+  }).filter(matchesPeriod);
+  const cafeRows = matchedCafeEvents.concat(legacyCafeRows);
+  let offlineRev = 0, onlineRev = 0, refundSum = 0, depositSum = 0;
+  matched.forEach(l => { if (l.payMode === 'offline') offlineRev += Number(l.fee||0); else onlineRev += Number(l.fee||0); if (l.fee < 0) refundSum += Math.abs(l.fee); depositSum += Number(l.deposit||0); });
+  const cafeRev = cafeRows.filter(e => ['rental_posted','legacy_rental_posted'].includes(e.eventKind)).reduce((sum,e) => sum + Number(e.amount||0),0);
+  depositSum += cafeRows.reduce((sum,e) => sum + Number(e.deposit||0),0);
   const totalRoomAndCafe = offlineRev + onlineRev + cafeRev;
-  const cafeScopeNote = dim === 'shift' ? '班次统计暂不计入网吧外设租金（租赁记录尚未保存班次归属）' : `网吧外设租金 ¥${cafeRev}`;
-
+  const cafeScopeNote = `网吧外设租金 ¥${cafeRev.toFixed(2)}`;
+  const cafeDisplayRows = cafeRows.map(e => ({ isCafeRental:true,date:e.bizDate,time:String(e.createdAt||'').slice(11,19),shift:e.shiftName,roomId:'',machineNo:e.machineNo||'',guestName:e.guestName||'',payMode:'offline',channel:e.channel||'',desc:e.eventKind==='deposit_refunded'?'网吧外设押金退还':`网吧外设租借 · ${e.periName||'外设'} ×${e.qty||1}`,fee:Number(e.amount||0),deposit:Number(e.deposit||0),cashier:e.operator||'' }));
+  const displayRows = matched.map(l => ({...l,isCafeRental:false})).concat(cafeDisplayRows).sort((a,b) => String(b.date+' '+b.time).localeCompare(String(a.date+' '+a.time)));
   area.innerHTML = `
     <div class="kpi-grid">
       <div class="kpi-card">
@@ -5729,21 +5726,21 @@ function renderStatsPage() {
             </tr>
           </thead>
           <tbody>
-            ${matched.map(l => {
+            ${displayRows.map(l => {
               return `
                 <tr>
                   <td>${formatFullDateTimeStr(l.date + ' ' + l.time)}</td>
                   <td>
                     <span class="badge badge-occupied">${l.shift}</span>
                   </td>
-                  <td><strong>${l.roomId}房</strong></td>
+                  <td><strong>${l.isCafeRental ? `${l.machineNo}机` : `${l.roomId}房`}</strong></td>
                   <td>${l.guestName}</td>
                   <td><span class="badge ${getChannelBadgeClass(l.channel)}">${l.payMode === 'offline' ? '线下·' + l.channel : '线上·' + l.channel}</span></td>
                   <td>${l.desc}</td>
-                  <td><strong style="color:${l.fee < 0 ? '#DC2626' : '#0F172A'}">${l.fee < 0 ? '-¥' + Math.abs(l.fee) : '¥' + l.fee}</strong></td>
-                  <td>¥${l.deposit || 0}</td>
-                  <td>${getLedgerExpectedCheckout(l)}</td>
-                  <td>${l.cashier}</td>
+                  <td><strong style="color:${l.fee < 0 ? '#DC2626' : '#0F172A'}">${l.fee < 0 ? '-¥' + Math.abs(l.fee).toFixed(2) : '¥' + Number(l.fee||0).toFixed(2)}</strong></td>
+                  <td>¥${Number(l.deposit || 0).toFixed(2)}</td>
+                  <td>${l.isCafeRental ? '—' : getLedgerExpectedCheckout(l)}</td>
+                  <td>${l.cashier || '—'}</td>
                 </tr>
               `;
             }).join('') || '<tr><td colspan="9" style="text-align:center;color:#94A3B8;padding:18px;">暂无流水记录</td></tr>'}
