@@ -7,4 +7,5 @@ body{font:14px system-ui,sans-serif;background:#f4f6fa;color:#172033;margin:0;pa
 <div class="field"><label>携程同步密钥</label><input id="ctripKey" type="password" autocomplete="off"></div>
 <div class="field"><label>同步间隔（分钟）</label><input id="intervalMinutes" type="number" min="3" max="60" value="3"><div class="hint">仅在对应平台后台页面保持打开且浏览器运行时有效；扩展会尝试重放最近捕获的订单列表请求。</div></div>
 <div class="field"><label><input id="enabled" type="checkbox" checked style="width:auto"> 启用自动同步</label></div>
+<div class="field"><label><input id="autoRefreshPages" type="checkbox" style="width:auto"> 定时刷新已打开的美团/携程后台页面</label><div class="hint">开启后会按上方间隔真正重新加载所有已打开的平台后台标签页；关闭时仍使用轻量方式重新请求订单列表，不刷新页面。</div></div>
 <button id="save">保存设置</button><span id="status"></span><p id="last" class="hint"></p><p id="capture" class="hint"></p><p id="error" class="hint" style="color:#b91c1c;white-space:pre-wrap"></p></main><script src="options.js"></script></body></html>
