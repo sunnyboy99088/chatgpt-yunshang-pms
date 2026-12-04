@@ -33,12 +33,15 @@ chrome.alarms.onAlarm.addListener(async alarm => {
 let syncQueue = Promise.resolve();
 const lastQueuedCaptureAt = { meituan: 0, ctrip: 0 };
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type === "GET_CTRIP_INTERFACE_CONFIG") {
+  if (message?.type === "GET_OTA_INTERFACE_CONFIG" || message?.type === "GET_CTRIP_INTERFACE_CONFIG") {
     (async () => {
       const s = await settings();
-      if (!s.ctripKey) { sendResponse({ok:false}); return; }
+      const platform = message.platform === "meituan" ? "meituan" : "ctrip";
+      const key = platform === "meituan" ? s.meituanKey : s.ctripKey;
+      if (!key) { sendResponse({ok:false}); return; }
       const base = String(s.pmsBaseUrl || DEFAULTS.pmsBaseUrl).replace(/\/+$/, "");
-      try { const r = await fetch(base + "/api/integrations/ctrip-config", {headers:{"X-Ctrip-Sync-Key":s.ctripKey},cache:"no-store"}); const d = await r.json(); sendResponse({ok:r.ok && d.ok,config:d.config}); }
+      const header = platform === "meituan" ? "X-Meituan-Sync-Key" : "X-Ctrip-Sync-Key";
+      try { const r = await fetch(base + "/api/integrations/ota-config?platform=" + platform, {headers:{[header]:key},cache:"no-store"}); const d = await r.json(); sendResponse({ok:r.ok && d.ok,platform,config:d.config}); }
       catch { sendResponse({ok:false}); }
     })();
     return true;
