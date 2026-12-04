@@ -6104,7 +6104,8 @@ function renderAuditPage() {
     return { order:o, unit, ledger, checked, issue };
   }));
   const otaIssueCount = otaAuditRows.filter(x => x.issue).length;
-  const otaLegacyUnlinked = (state.ledger || []).filter(l => l.payMode === 'online' && l.bizType === 'checkin' && !l.otaRoomUnitId).length;
+  const otaLegacyUnlinkedRows = (state.ledger || []).filter(l => l.payMode === 'online' && l.bizType === 'checkin' && !l.otaRoomUnitId);
+  const otaLegacyUnlinked = otaLegacyUnlinkedRows.length;
 
   container.innerHTML = `
     <div class="card" style="margin-bottom:16px;">
@@ -6124,7 +6125,7 @@ function renderAuditPage() {
         const status=u.checkinStatus==='checked_in'?'当前在住':u.checkinStatus==='checked_out'?'已退房':'未办理入住';
         const result=x.issue ? '<span class="badge badge-overdue">'+x.issue+'</span>' : (x.checked ? '<span class="badge badge-free">已关联</span>' : '<span class="badge badge-cleaning">未入住·不入账</span>');
         return '<tr><td><strong>'+escapeHtml(o.platform||'OTA')+'</strong><div style="font-size:11px;color:#64748B;">'+escapeHtml(o.orderNo||'')+'</div></td><td>'+(u.roomNo?escapeHtml(u.roomNo)+'房':'第'+Number(u.slotNo||0)+'间')+'</td><td>'+status+'</td><td>'+(l?escapeHtml(l.id):'—')+'</td><td>'+(l?'¥'+Number(l.fee||0).toFixed(2):'—')+'</td><td>'+result+'</td></tr>';
-      }).join('') || '<tr><td colspan="6" style="text-align:center;color:#94A3B8;padding:16px;">暂无OTA房间单元</td></tr>'}
+      }).join('') + otaLegacyUnlinkedRows.map(l => '<tr><td><strong>'+escapeHtml(l.channel||'OTA')+'</strong><div style="font-size:11px;color:#B45309;">订单号未建立关联</div></td><td>'+escapeHtml(l.roomId||'—')+'房</td><td>历史财务流水</td><td>'+escapeHtml(l.id)+'</td><td>¥'+Number(l.fee||0).toFixed(2)+'</td><td><span class="badge badge-overdue">待人工核对历史关联</span></td></tr>').join('') || '<tr><td colspan="6" style="text-align:center;color:#94A3B8;padding:16px;">暂无OTA房间单元</td></tr>'}
       </tbody></table></div>
       ${otaLegacyUnlinked ? '<div style="margin-top:8px;font-size:12px;color:#B45309;">另有 '+otaLegacyUnlinked+' 笔历史OTA入住流水尚未建立逐房单元关联，无法可靠自动匹配；不影响原有账目金额。</div>' : ''}
     </div>
