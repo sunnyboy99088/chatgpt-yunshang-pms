@@ -119,8 +119,13 @@ CREATE TABLE ledger_records (
   receipt_biz_date TEXT NOT NULL DEFAULT '',
   receipt_shift TEXT NOT NULL DEFAULT '',
   admin_adjustment_token TEXT NOT NULL DEFAULT '',
-  phone TEXT NOT NULL DEFAULT ''
+  phone TEXT NOT NULL DEFAULT '',
+  ota_platform TEXT NOT NULL DEFAULT '',
+  ota_order_no TEXT NOT NULL DEFAULT '',
+  ota_room_unit_id TEXT NOT NULL DEFAULT ''
 );
+CREATE UNIQUE INDEX idx_ledger_ota_room_unit_unique ON ledger_records(ota_room_unit_id) WHERE ota_room_unit_id <> '';
+CREATE INDEX idx_ledger_ota_order ON ledger_records(ota_platform, ota_order_no, biz_date, shift);
 
 CREATE TABLE login_attempts (
   bucket_key TEXT PRIMARY KEY,
