@@ -5475,7 +5475,10 @@ async function submitCafeRent() {
       const data=await callPeripheralServerAction({action:'cafe_borrow',bulk:checked.length>1,periId:x.p.id,qty:x.qty,guestName,machineNo,idCard,phone,deposit:i===0?deposit:0,channel,rentFee:fee});
       state.cafeRentals.unshift(data.rental);done++;
     }
-    await refreshPeripheralServerState();showToast(`网吧 ${machineNo}机 已借出 ${done} 种外设，实收租金 ¥${total.toFixed(2)}`,'success');renderAll();
+    await refreshPeripheralServerState();
+    await loadTopbarShiftContext();
+    renderAll();
+    showToast(`网吧 ${machineNo}机 已借出 ${done} 种外设，实收租金 ¥${total.toFixed(2)}`,'success');
   }catch(e){showToast(e.message+`。已成功提交 ${done} 种，请刷新核对，避免重复提交。`,'error');}
 }
 
