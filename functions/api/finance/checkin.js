@@ -163,6 +163,7 @@ export async function onRequestPost(context) {
           redeemed_rooms=(SELECT COUNT(*) FROM online_order_rooms WHERE order_no=?1 AND checkin_status IN ('checked_in','checked_out')),
           used=CASE WHEN (SELECT COUNT(*) FROM online_order_rooms WHERE order_no=?1 AND checkin_status IN ('checked_in','checked_out'))>=booked_rooms THEN 1 ELSE 0 END,
           used_room=CASE WHEN trim(used_room)='' THEN ?2 ELSE used_room||'/'||?2 END,
+          reserved_room=CASE WHEN reserved_room=?2 THEN '' ELSE reserved_room END,
           updated_at=?3
         WHERE order_no=?1 AND EXISTS(SELECT 1 FROM online_order_rooms WHERE order_no=?1 AND checkin_operation_id=?4)`)
         .bind(order.order_no,orderRoom,createdAt,key)
