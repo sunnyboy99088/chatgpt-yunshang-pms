@@ -117,10 +117,10 @@ export async function onRequestPost(c){
    const rentalPosted=await db.prepare("SELECT event_id FROM cafe_rental_finance_events WHERE rental_id=?1 AND event_kind IN ('rental_posted','legacy_rental_posted') LIMIT 1").bind(rid).first();
    if(!rentalPosted){
     const originalShift=rentalShift(cf.rent_time);
-    statements.push(db.prepare(`INSERT INTO cafe_rental_finance_events(event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id)
+    statements.push(db.prepare(`INSERT INTO cafe_rental_finance_events(event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id,guest_name,machine_no,peri_name,qty,operator)
       SELECT ?1,?2,'legacy_rental_posted',?3,?4,?5,?6,?7,?8,
-        COALESCE((SELECT handover_id FROM shift_handover_records WHERE biz_date=?6 AND shift_name=?7 AND created_at>=?9 ORDER BY created_at DESC LIMIT 1),'')`)
-      .bind(`cafe-rental:${rid}:legacy-posted`,rid,Number(cf.rent_fee||0),Number(cf.deposit||0),cf.channel,originalShift.date,originalShift.shift,cf.rent_time));
+        COALESCE((SELECT handover_id FROM shift_handover_records WHERE biz_date=?6 AND shift_name=?7 AND created_at>=?9 ORDER BY created_at DESC LIMIT 1),''),?10,?11,?12,?13,?14`)
+      .bind('cafe-rental:'+rid+':legacy-posted',rid,Number(cf.rent_fee||0),Number(cf.deposit||0),cf.channel,originalShift.date,originalShift.shift,cf.rent_time,cf.guest_name,cf.machine_no,cf.peri_name,Number(cf.qty||0),cf.operator));
    }
    if(full&&action==="cafe_return"&&Number(cf.deposit||0)>0){
     statements.push(db.prepare("INSERT INTO cafe_rental_finance_events(event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id,guest_name,machine_no,peri_name,qty,operator) VALUES(?1,?2,'deposit_refunded',0,?3,?4,?5,?6,?7,'',?8,?9,?10,?11,?12)")
