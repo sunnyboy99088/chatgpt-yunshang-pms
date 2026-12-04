@@ -6249,8 +6249,12 @@ async function loadTopbarShiftContext() {
     }
     state.currentShiftName = sh.shift_name;
     state.currentBusinessDate = sh.business_date;
-    badge.textContent = sh.shift_name;
-    badge.title = `营业日期：${sh.business_date}；班次由程序按北京时间自动计算`;
+    const businessDateText = String(sh.business_date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const formattedBusinessDate = businessDateText
+      ? `${businessDateText[1]}年${Number(businessDateText[2])}月${Number(businessDateText[3])}日`
+      : (sh.business_date || '日期读取中');
+    badge.textContent = `当前班次：${formattedBusinessDate} · ${sh.shift_name}`;
+    badge.title = `当前营业日期：${sh.business_date}；班次由程序按北京时间自动计算`;
     badge.classList.remove('badge-soon');
   } catch (e) {
     badge.textContent = '自动排班';
