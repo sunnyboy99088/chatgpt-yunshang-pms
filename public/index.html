@@ -2537,7 +2537,7 @@ function openOwnPasswordModal() {
 async function loadAndRenderDbUsers() {
   const tbody = document.getElementById('settingsUsersTableBody');
   if (!tbody) return;
-  if (!['admin','director'].includes(state.role)) {
+  if (state.role !== 'admin') {
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748B;">无权查看员工账号</td></tr>'; 
     return;
   }
@@ -2572,35 +2572,88 @@ async function loadAndRenderDbUsers() {
   }
 }
 
-async function submitCreateDbUser() {
-  if (!['admin','director'].includes(state.role)) return;
+function closeCreateAccountModal() {
+  const modal = document.getElementById('createAccountModal');
+  if (modal) modal.remove();
+  document.removeEventListener('keydown', createAccountEscapeHandler);
+}
+function createAccountEscapeHandler(event) {
+  if (event.key === 'Escape') closeCreateAccountModal();
+}
+function openCreateAccountModal() {
+  if (state.role !== 'admin' || document.getElementById('createAccountModal')) return;
+  const modal = document.createElement('div');
+  modal.id = 'createAccountModal';
+  modal.className = 'own-password-backdrop';
+  modal.innerHTML = `
+    <section class="own-password-dialog" role="dialog" aria-modal="true" aria-labelledby="createAccountTitle">
+      <div class="own-password-top">
+        <div class="own-password-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Zm-8 8a6 6 0 0 1 12 0H7Zm13-9v-3h-3V6h3V3h2v3h3v2h-3v3Z"/></svg></div>
+        <button class="own-password-close" type="button" aria-label="关闭" onclick="closeCreateAccountModal()">×</button>
+      </div>
+      <div class="own-password-heading">
+        <div class="own-password-eyebrow">ACCOUNT MANAGEMENT</div>
+        <h2 id="createAccountTitle">添加账户</h2>
+        <p>创建新的员工或管理员登录账号。</p>
+      </div>
+      <form id="createAccountForm" class="own-password-form">
+        <label for="newAccountUsername">登录账号</label>
+        <div class="own-password-input-wrap"><input id="newAccountUsername" type="text" autocomplete="username" maxlength="64" placeholder="请输入登录账号" required></div>
+        <label for="newAccountDisplayName">显示姓名</label>
+        <div class="own-password-input-wrap"><input id="newAccountDisplayName" type="text" maxlength="40" placeholder="请输入员工姓名" required></div>
+        <label for="newAccountRole">权限角色</label>
+        <div class="own-password-input-wrap" style="padding-right:10px;">
+          <select id="newAccountRole" style="width:100%;height:46px;border:0;background:transparent;padding:0 10px;color:#0F172A;outline:none;">
+            <option value="cashier">Cashier（收银员）</option>
+            <option value="director">director（管理员）</option>
+            <option value="admin">admin（超级管理员）</option>
+          </select>
+        </div>
+        <label for="newAccountPassword">初始登录密码</label>
+        <div class="own-password-input-wrap"><input id="newAccountPassword" type="password" autocomplete="new-password" minlength="6" maxlength="128" placeholder="请输入至少 6 位初始密码" required></div>
+        <div class="own-password-hint"><span class="own-password-hint-dot"></span>初始密码至少 6 位，创建后可由超级管理员重置。</div>
+        <div class="own-password-error" id="createAccountError" role="alert"></div>
+        <div class="own-password-footer">
+          <button class="own-password-cancel" type="button" onclick="closeCreateAccountModal()">取消</button>
+          <button class="own-password-submit" id="createAccountSubmit" type="submit">创建账户</button>
+        </div>
+      </form>
+    </section>`;
+  document.body.appendChild(modal);
+  document.addEventListener('keydown', createAccountEscapeHandler);
+  document.getElementById('newAccountUsername').focus();
+  document.getElementById('createAccountForm').addEventListener('submit', submitCreateDbUser);
+}
+async function submitCreateDbUser(event) {
+  if (event) event.preventDefault();
+  if (state.role !== 'admin') return;
   const username = document.getElementById('newAccountUsername').value.trim();
   const displayName = document.getElementById('newAccountDisplayName').value.trim();
-  const role = state.role === 'director' ? 'cashier' : document.getElementById('newAccountRole').value;
+  const role = document.getElementById('newAccountRole').value;
   const password = document.getElementById('newAccountPassword').value;
-  if (!username || !displayName || !password) {
-    showToast('请完整填写新账号、姓名和初始密码', 'error');
-    return;
+  const error = document.getElementById('createAccountError');
+  const submit = document.getElementById('createAccountSubmit');
+  error.textContent = '';
+  if (!username || !displayName || !password) { error.textContent = '请完整填写登录账号、显示姓名和初始密码。'; return; }
+  if (password.length < 6) { error.textContent = '初始密码至少需要 6 位。'; return; }
+  submit.disabled = true;
+  submit.textContent = '正在创建…';
+  try {
+    const res = await fetch('/api/users', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'create',username,displayName,role,password}) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || '新增账号失败');
+    closeCreateAccountModal();
+    showToast(`已成功创建账号【${username}】并写入数据库`, 'success');
+    await loadAndRenderDbUsers();
+  } catch (err) {
+    error.textContent = err.message || '新增账号失败，请稍后重试。';
+    submit.disabled = false;
+    submit.textContent = '创建账户';
   }
-  const res = await fetch('/api/users', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'create', username, displayName, role, password })
-  });
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    showToast(data.error || '新增账号失败', 'error');
-    return;
-  }
-  document.getElementById('newAccountUsername').value = '';
-  document.getElementById('newAccountDisplayName').value = '';
-  document.getElementById('newAccountPassword').value = '';
-  showToast(`已成功创建账号【${username}】并写入数据库`, 'success');
-  loadAndRenderDbUsers();
 }
 
 async function resetDbUserPassword(userId, username) {
-  if (!['admin','director'].includes(state.role)) return;
+  if (state.role !== 'admin') return;
   const pwd = prompt(`请输入员工【${username}】的新密码（至少6位）`);
   if (pwd === null) return;
   if (pwd.length < 6) { showToast('新密码至少需要6位', 'error'); return; }
@@ -6249,7 +6302,7 @@ function escapeHtml(value) {
 function renderSettingsPage() {
   const isAdmin = state.role === 'admin';
   const canManageCategories = state.role === 'admin';
-  const canCreateStaff = ['admin','director'].includes(state.role);
+  const canCreateStaff = isAdmin;
   const container = document.getElementById('settingsPageContainer');
 
   container.innerHTML = `
@@ -6309,50 +6362,17 @@ function renderSettingsPage() {
     </div>
 
     <!-- 员工与管理员账号管理（持久化存储在 D1 数据库 users 表） -->
-    <div class="card" style="margin-bottom:16px;">
-      <div style="font-weight:700;font-size:15px;margin-bottom:4px;">员工与管理员账号管理（云端数据库验证 · 管理员可创建收银员并重置密码；超级管理员可完整管理员工账号）</div>
-      <div style="font-size:12px;color:#64748B;margin-bottom:10px;">Cashier、director 与 admin 三种角色各自独立，密码经加盐哈希后保存至云端数据库。</div>
+    <div class="card" style="margin-bottom:16px;${isAdmin ? "" : "display:none;"}">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px;">
+        <div style="font-weight:700;font-size:15px;">员工与管理员账号管理</div>
+        <button type="button" class="btn-primary" onclick="openCreateAccountModal()">＋ 添加账户</button>
+      </div>
+      <div style="font-size:12px;color:#64748B;margin-bottom:10px;">超级管理员可创建账号、设置角色、修改资料及管理账号状态。</div>
       <div class="table-wrap" style="margin-bottom:12px;">
         <table>
-          <thead>
-            <tr>
-              <th>登录账号</th>
-              <th>显示姓名</th>
-              <th>权限角色</th>
-              <th>状态</th>
-              <th>重置新密码</th>
-              <th>管理员操作</th>
-            </tr>
-          </thead>
-          <tbody id="settingsUsersTableBody">
-            <tr><td colspan="6" style="text-align:center;color:#94A3B8;">正在加载账号列表...</td></tr>
-          </tbody>
+          <thead><tr><th>登录账号</th><th>显示姓名</th><th>权限角色</th><th>状态</th><th>重置新密码</th><th>管理员操作</th></tr></thead>
+          <tbody id="settingsUsersTableBody"><tr><td colspan="6" style="text-align:center;color:#94A3B8;">正在加载账号列表...</td></tr></tbody>
         </table>
-      </div>
-      <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));align-items:end;background:#F8FAFC;padding:12px;border-radius:10px;border:1px solid #E2E8F0;">
-        <div class="form-group">
-          <label class="form-label">新登录账号 *</label>
-          <input type="text" id="newAccountUsername" placeholder="如：shouyin02" ${canCreateStaff ? '' : 'disabled'}>
-        </div>
-        <div class="form-group">
-          <label class="form-label">员工/店长姓名 *</label>
-          <input type="text" id="newAccountDisplayName" placeholder="如：林娜" ${canCreateStaff ? '' : 'disabled'}>
-        </div>
-        <div class="form-group">
-          <label class="form-label">账号角色 *</label>
-          <select id="newAccountRole" ${isAdmin ? '' : 'disabled'}>
-            <option value="cashier">Cashier（收银员）</option>
-            <option value="director">director（管理员）</option>
-            <option value="admin">admin（超级管理员）</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">初始登录密码 *</label>
-          <input type="password" id="newAccountPassword" placeholder="至少6位密码" ${canCreateStaff ? '' : 'disabled'}>
-        </div>
-        <div class="form-group">
-          <button type="button" class="btn-primary" ${canCreateStaff ? '' : 'disabled'} onclick="submitCreateDbUser()">+ 新增数据库账号</button>
-        </div>
       </div>
     </div>
 
