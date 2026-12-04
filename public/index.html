@@ -3932,7 +3932,7 @@ async function submitCheckIn() {
       state.ledger.unshift({
         id:data.ledger.id, date:data.ledger.date, time:data.ledger.time, shift:data.ledger.shift,
         roomId:data.ledger.roomId, guestName:data.ledger.guestName, idCard:data.ledger.idCard,
-        payMode:data.ledger.payMode, channel:data.ledger.channel, bizType:data.ledger.bizType,
+        payMode:data.ledger.payMode, channel:data.ledger.channel, otaPlatform:data.ledger.otaPlatform||'', otaOrderNo:data.ledger.otaOrderNo||'', otaRoomUnitId:data.ledger.otaRoomUnitId||'', bizType:data.ledger.bizType,
         desc:data.ledger.desc, stdFee:data.ledger.stdFee, fee:data.ledger.fee, deposit:data.ledger.deposit,
         cashier:data.ledger.cashier, auditStatus:data.ledger.auditStatus, locked:data.ledger.locked
       });
