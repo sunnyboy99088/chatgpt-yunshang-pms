@@ -3912,7 +3912,9 @@ async function submitCheckIn() {
         ord.pmsCheckinStatus=ord.redeemedRooms>=booked?'fully_checked_in':'partially_checked_in';
         ord.used=ord.redeemedRooms>=booked;
         ord.orderRooms=Array.isArray(ord.orderRooms)?ord.orderRooms:[];
-        ord.orderRooms.push({id:'local:'+Date.now()+':'+roomId,slotNo:ord.orderRooms.length+1,checkinStatus:'checked_in',roomNo:roomId,checkinTime:SYS_NOW_STR,checkoutTime:''});
+        const pendingUnit=ord.orderRooms.find(unit=>unit.checkinStatus==='pending');
+        if(pendingUnit){pendingUnit.checkinStatus='checked_in';pendingUnit.roomNo=roomId;pendingUnit.checkinTime=SYS_NOW_STR;}
+        else ord.orderRooms.push({id:'local:'+Date.now()+':'+roomId,slotNo:ord.orderRooms.length+1,checkinStatus:'checked_in',roomNo:roomId,checkinTime:SYS_NOW_STR,checkoutTime:''});
         ord.reservedRoom='';
         ord.usedRoom=ord.usedRoom?`${ord.usedRoom}/${roomId}`:roomId;
       }
@@ -4505,7 +4507,9 @@ async function submitExtend() {
         ord.pmsCheckinStatus=ord.redeemedRooms>=booked?'fully_checked_in':'partially_checked_in';
         ord.used=ord.redeemedRooms>=booked;
         ord.orderRooms=Array.isArray(ord.orderRooms)?ord.orderRooms:[];
-        ord.orderRooms.push({id:'local:extend:'+Date.now(),slotNo:ord.orderRooms.length+1,checkinStatus:'checked_in',roomNo:room.id,checkinTime:SYS_NOW_STR,checkoutTime:''});
+        const pendingUnit=ord.orderRooms.find(unit=>unit.checkinStatus==='pending');
+        if(pendingUnit){pendingUnit.checkinStatus='checked_in';pendingUnit.roomNo=room.id;pendingUnit.checkinTime=SYS_NOW_STR;}
+        else ord.orderRooms.push({id:'local:extend:'+Date.now(),slotNo:ord.orderRooms.length+1,checkinStatus:'checked_in',roomNo:room.id,checkinTime:SYS_NOW_STR,checkoutTime:''});
         ord.usedRoom=ord.usedRoom?`${ord.usedRoom}/${room.id}`:room.id;
       }
     }
