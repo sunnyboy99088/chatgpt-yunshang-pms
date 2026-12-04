@@ -132,7 +132,10 @@ CREATE TABLE login_attempts (
 CREATE TABLE online_orders (
   order_no TEXT PRIMARY KEY,
   platform TEXT NOT NULL,
-  status INTEGER NOT NULL DEFAULT 0,
+  status INTEGER NOT NULL DEFAULT 0, -- 兼容旧版平台状态码；新代码使用 platform_status
+  platform_status TEXT NOT NULL DEFAULT 'unknown',
+  platform_status_raw TEXT NOT NULL DEFAULT '',
+  platform_raw_json TEXT NOT NULL DEFAULT '{}',
   guest_name TEXT NOT NULL,
   id_card TEXT NOT NULL,
   phone TEXT NOT NULL,
@@ -149,6 +152,36 @@ CREATE TABLE online_orders (
   actual_stay_range TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE online_order_rooms (
+  id TEXT PRIMARY KEY,
+  order_no TEXT NOT NULL,
+  slot_no INTEGER NOT NULL CHECK(slot_no > 0),
+  checkin_status TEXT NOT NULL DEFAULT 'pending' CHECK(checkin_status IN ('pending','checked_in','checked_out')),
+  room_no TEXT NOT NULL DEFAULT '',
+  checkin_time TEXT NOT NULL DEFAULT '',
+  checkout_time TEXT NOT NULL DEFAULT '',
+  checkin_operation_id TEXT NOT NULL DEFAULT '',
+  checkout_operation_id TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(order_no, slot_no),
+  FOREIGN KEY(order_no) REFERENCES online_orders(order_no)
+);
+
+CREATE TABLE online_order_room_history (
+  id TEXT PRIMARY KEY,
+  order_no TEXT NOT NULL,
+  order_room_id TEXT NOT NULL,
+  event_type TEXT NOT NULL CHECK(event_type IN ('checkin','room_swap','checkout')),
+  old_room_no TEXT NOT NULL DEFAULT '',
+  new_room_no TEXT NOT NULL DEFAULT '',
+  event_time TEXT NOT NULL,
+  operator_id TEXT NOT NULL DEFAULT '',
+  operator_name TEXT NOT NULL DEFAULT '',
+  operation_id TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE payment_channels (
@@ -316,6 +349,10 @@ CREATE INDEX idx_ledger_date_time ON ledger_records(biz_date DESC, biz_time DESC
 CREATE INDEX idx_ledger_receipt_shift ON ledger_records(receipt_biz_date, receipt_shift, pay_mode);
 CREATE INDEX idx_ledger_room ON ledger_records(room_id, biz_date DESC);
 CREATE INDEX idx_ledger_guest_lookup ON ledger_records(guest_name, id_card, phone);
+CREATE INDEX idx_online_order_rooms_order ON online_order_rooms(order_no, slot_no);
+CREATE INDEX idx_online_order_rooms_room ON online_order_rooms(room_no, checkin_status);
+CREATE UNIQUE INDEX idx_online_order_rooms_checkin_operation ON online_order_rooms(checkin_operation_id) WHERE checkin_operation_id <> '';
+CREATE INDEX idx_online_order_room_history_order ON online_order_room_history(order_no, event_time);
 CREATE INDEX idx_peripheral_logs_peri ON peripheral_logs(peri_id, log_time DESC);
 CREATE INDEX idx_peripheral_logs_time ON peripheral_logs(log_time DESC);
 CREATE INDEX idx_rooms_status_roomno ON rooms(status, room_no);
