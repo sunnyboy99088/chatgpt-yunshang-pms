@@ -51,7 +51,7 @@ export async function onRequestPost(context) {
     id: ledgerId, date: shift.business_date, time: now.time, shift: shift.shift_name,
     roomId, guestName: String(stay.guestName), idCard: String(stay.idCard || ""),
     payMode: ["offline", "online"].includes(stay.payMode) ? stay.payMode : "offline",
-    channel: String(stay.channel || ""), bizType: "checkout_refund",
+    channel: String(stay.channel || ""), otaPlatform: stay.payMode === "online" ? String(stay.channel || "") : "", otaOrderNo: stay.payMode === "online" ? String(stay.orderNo || "") : "", bizType: "checkout_refund",
     desc: `退房退还押金（${roomId}房·${stay.guestName}）`, stdFee: 0, fee: 0,
     deposit: -deposit, cashier: user.displayName, auditStatus: "auto_exempt", locked: false
   } : null;
