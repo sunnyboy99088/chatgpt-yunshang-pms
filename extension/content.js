@@ -28,7 +28,8 @@
   });
 
   try {
-    chrome.runtime.sendMessage({type:"GET_CTRIP_INTERFACE_CONFIG"}, result => { if (!chrome.runtime.lastError && result?.ok && result.config) window.postMessage({source:"YSPMS_CTRIP_CONFIG",config:result.config},"*"); });
+    const platform = location.hostname === "ebooking.ctrip.com" ? "ctrip" : /(^|\\.)meituan\\.com$/i.test(location.hostname) ? "meituan" : "";
+    if (platform) chrome.runtime.sendMessage({type:"GET_OTA_INTERFACE_CONFIG",platform}, result => { if (!chrome.runtime.lastError && result?.ok && result.config) window.postMessage({source:"YSPMS_OTA_CONFIG",platform,config:result.config},"*"); });
     chrome.runtime.onMessage.addListener(message => {
       if (message?.type === "REFRESH_OTA") {
         window.postMessage({
