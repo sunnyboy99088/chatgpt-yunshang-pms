@@ -5,6 +5,7 @@
   const lastRequest = { meituan: null, ctrip: null };
   let ctripDetailTemplate = null;
   let lastKnownHotelId = "";
+  let lastCtripList = [];
   const ctripDetailQueue = [];
   const ctripQueued = new Set();
   const ctripCompleted = new Map();
@@ -112,7 +113,10 @@
     const payload = extract(platform, data);
     if (!payload) return;
     window.postMessage({ source: "YSPMS_OTA_CAPTURE", payload: { ...payload, capturedAt: Date.now() } }, "*");
-    if (platform === "ctrip" && payload.kind === "list") queueCtripDetails(ctripList(data));
+    if (platform === "ctrip" && payload.kind === "list") {
+      lastCtripList = ctripList(data) || [];
+      queueCtripDetails(lastCtripList);
+    }
   };
   const captureRequest = async (platform, input, init) => {
     try {
@@ -136,6 +140,7 @@
       if (!parsed || typeof parsed !== "object" || !parsed.orderId || !parsed.formID || !parsed.hotel) return;
       ctripDetailTemplate = { ...req, bodyObject: parsed };
       lastKnownHotelId = String(parsed.hotel);
+      if (lastCtripList.length) queueCtripDetails(lastCtripList);
     } catch {}
   };
   const queueCtripDetails = list => {
