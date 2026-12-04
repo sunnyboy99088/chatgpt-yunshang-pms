@@ -71,16 +71,18 @@ function normalize(raw, now) {
         return sum + (Number.isFinite(value) && value > 0 ? value * rooms : 0);
       }, 0)
     : 0;
-  const cost = Number(
-    raw?.totalCostPrice ??
-    raw?.amount ??
-    raw?.totalCost ??
-    raw?.preTaxCost ??
-    raw?.orderRateInfo?.costRateInfo?.finalTotal ??
-    raw?.bottomPrice ??
-    raw?.bottom_price ??
-    (dailyCost > 0 ? dailyCost : 0)
-  );
+  // 携程酒店预计收入必须取底价字段；amount/totalPrice/每日price是客人侧价格，禁止作为酒店收入。
+  const costCandidates = [
+    raw?._detailVerified === true ? raw?.totalCostPrice : undefined,
+    raw?.totalCost,
+    raw?.orderRateInfo?.costRateInfo?.finalTotal,
+    dailyCost > 0 ? dailyCost : undefined,
+    raw?.preTaxCost,
+    raw?.bottom_price,
+    raw?.bottomPrice
+  ];
+  const costValue = costCandidates.find(value => value != null && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0);
+  const cost = costValue == null ? 0 : Number(costValue);
   return {
     order_no: orderNo, platform: "携程", status: canceled ? 1 : (checkedIn ? 2 : (accepted ? 0 : 4)),
     platform_status: canceled ? "cancelled" : (checkedIn ? "checked_in" : (accepted ? "accepted" : "unknown")),
