@@ -84,7 +84,7 @@ export async function onRequestPost({ request, env }) {
   try {
     const expected = String(env?.CTRIP_SYNC_KEY || "");
     const supplied = String(request.headers.get("X-Ctrip-Sync-Key") || "");
-    if (!expected || supplied.length < 24 || supplied !== expected) return reply({ok:false,error:"携程同步授权失败"},401,headers);
+    if (!expected || supplied.length < 6 || supplied !== expected) return reply({ok:false,error:"携程同步授权失败"},401,headers);
     const db = env?.DB;
     if (!db) return reply({ok:false,error:"D1绑定DB不存在"},500,headers);
     const body = await request.json();
