@@ -4,7 +4,8 @@
 
   const lastRequest = { meituan: null, ctrip: null };
   let ctripDetailTemplate = null;
-  let ctripRuntimeConfig = { detailPath: "/restapi/soa2/27204/getOrderDetail", listEndpointPath: "", listPath: "orderList", fields: {}, costPriority: [], statusRules: [] };\n  let meituanRuntimeConfig = { detailPath:"", listEndpointPath:"", listPath:"", fields:{}, costPriority:[], statusRules:[] };
+  let ctripRuntimeConfig = { detailPath: "/restapi/soa2/27204/getOrderDetail", listEndpointPath: "", listPath: "orderList", fields: {}, costPriority: [], statusRules: [] };;
+  let meituanRuntimeConfig = { detailPath:"", listEndpointPath:"", listPath:"", fields:{}, costPriority:[], statusRules:[] };
   const getPath = (obj, path) => String(path || "").split(".").reduce((v,k) => v == null ? undefined : v[k], obj);
   let lastKnownHotelId = "";
   let lastCtripList = [];
@@ -139,7 +140,8 @@
   const emit = (platform, data, requestUrl = "") => {
     const payload = extract(platform, data);
     if (!payload) return;
-    const endpointPath = platform === "ctrip" ? ctripRuntimeConfig.listEndpointPath : meituanRuntimeConfig.listEndpointPath;\n    if (payload.kind === "list" && endpointPath) { try { if (!new URL(requestUrl, location.href).pathname.includes(endpointPath)) return; } catch { return; } }
+    const endpointPath = platform === "ctrip" ? ctripRuntimeConfig.listEndpointPath : meituanRuntimeConfig.listEndpointPath;
+    if (payload.kind === "list" && endpointPath) { try { if (!new URL(requestUrl, location.href).pathname.includes(endpointPath)) return; } catch { return; } }
     window.postMessage({ source: "YSPMS_OTA_CAPTURE", payload: { ...payload, capturedAt: Date.now() } }, "*");
     if (platform === "ctrip" && payload.kind === "list") {
       lastCtripList = ctripList(data) || [];
