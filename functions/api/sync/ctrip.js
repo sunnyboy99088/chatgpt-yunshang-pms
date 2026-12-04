@@ -46,7 +46,8 @@ function normalize(raw, now) {
   const statusText = `${raw?.orderStatusType ?? ""} ${raw?.orderStatusDesc ?? ""} ${raw?.orderTypeDesc ?? ""}`;
   const canceled = orderType === "C" || /cancel|取消|作废|refund|退款/i.test(statusText);
   const checkedIn = /check.?in|入住|已到店|已入住/i.test(statusText);
-  const accepted = /accept|确认|已接单|待入住|正常/i.test(statusText) || orderType === "N";
+  // 携程枚举尚未取得足够样本；只识别明确文本，其他值保留为unknown，避免猜测。 
+  const accepted = /accept|确认|已接单|待入住/i.test(statusText);
   const arrival = dateOnly(raw?.arrival ?? raw?.checkInDate);
   const departure = dateOnly(raw?.departure ?? raw?.checkOutDate);
   const quantity = Math.min(100, Math.max(1, parseInt(raw?.quantity ?? raw?.roomQuantity ?? 1,10) || 1));
