@@ -44,7 +44,9 @@ function normalize(raw, now) {
   if (!orderNo) return null;
   const orderType = String(raw?.orderType ?? raw?.orderTypeCode ?? "").trim().toUpperCase();
   const statusText = `${raw?.orderStatusType ?? ""} ${raw?.orderStatusDesc ?? ""} ${raw?.orderTypeDesc ?? ""}`;
-  const canceled = orderType === "C" || /cancel|取消|作废/i.test(statusText);
+  const canceled = orderType === "C" || /cancel|取消|作废|refund|退款/i.test(statusText);
+  const checkedIn = /check.?in|入住|已到店|已入住/i.test(statusText);
+  const accepted = /accept|确认|已接单|待入住|正常/i.test(statusText) || orderType === "N";
   const arrival = dateOnly(raw?.arrival ?? raw?.checkInDate);
   const departure = dateOnly(raw?.departure ?? raw?.checkOutDate);
   const quantity = Math.min(100, Math.max(1, parseInt(raw?.quantity ?? raw?.roomQuantity ?? 1,10) || 1));
@@ -65,7 +67,10 @@ function normalize(raw, now) {
     (dailyCost > 0 ? dailyCost : 0)
   );
   return {
-    order_no: orderNo, platform: "携程", status: canceled ? 1 : 0,
+    order_no: orderNo, platform: "携程", status: canceled ? 1 : (checkedIn ? 2 : (accepted ? 0 : 4)),
+    platform_status: canceled ? "cancelled" : (checkedIn ? "checked_in" : (accepted ? "accepted" : "unknown")),
+    platform_status_raw: [raw?.orderType,raw?.orderTypeDesc,raw?.orderStatusType,raw?.orderStatusDesc].map(v=>v==null?"":String(v)).join("|"),
+    platform_raw_json: JSON.stringify(raw),
     guest_name: String(raw?.clientName ?? raw?.guestName ?? raw?.guest_name ?? "").trim(),
     id_card: "", phone: "",
     room_type_hint: String(raw?.roomName ?? raw?.roomTypeName ?? raw?.room_type_hint ?? "").trim(),
@@ -98,10 +103,14 @@ export async function onRequestPost({ request, env }) {
     const sql = `INSERT INTO online_orders(
       order_no,platform,status,guest_name,id_card,phone,room_type_hint,days,bottom_price,
       used,used_room,reserved_room,booked_rooms,booked_rooms_2,redeemed_rooms,
-      platform_stay_range,actual_stay_range,created_at,updated_at
-    ) VALUES(?1,'携程',?2,?3,'','',?4,?5,?6,0,'','',?7,0,0,?8,'',?9,?9)
+      platform_stay_range,actual_stay_range,created_at,updated_at,platform_status,platform_status_raw,platform_raw_json
+    ) VALUES(?1,'携程',?2,?3,'','',?4,?5,?6,0,'','',?7,0,0,?8,'',?9,?9,?10,?11,?12)
     ON CONFLICT(order_no) DO UPDATE SET
-      status=CASE WHEN excluded.status=1 THEN 1 ELSE online_orders.status END,
+      status=CASE WHEN online_orders.platform_status='cancelled' THEN 1 WHEN excluded.platform_status='unknown' THEN online_orders.status WHEN excluded.platform_status='checked_in' THEN 2 ELSE excluded.status END,
+      platform_status=CASE WHEN online_orders.platform_status='cancelled' THEN 'cancelled' WHEN excluded.platform_status='unknown' THEN online_orders.platform_status ELSE excluded.platform_status END,
+      platform_status_raw=CASE WHEN excluded.platform_status_raw<>'' THEN excluded.platform_status_raw ELSE online_orders.platform_status_raw END,
+      platform_raw_json=CASE WHEN excluded.platform_raw_json<>'{}' THEN excluded.platform_raw_json ELSE online_orders.platform_raw_json END,
+      used=online_orders.used,used_room=online_orders.used_room,reserved_room=online_orders.reserved_room,redeemed_rooms=online_orders.redeemed_rooms,
       guest_name=CASE WHEN excluded.guest_name<>'' THEN excluded.guest_name ELSE online_orders.guest_name END,
       room_type_hint=CASE WHEN excluded.room_type_hint<>'' THEN excluded.room_type_hint ELSE online_orders.room_type_hint END,
       days=excluded.days,
@@ -111,7 +120,7 @@ export async function onRequestPost({ request, env }) {
       updated_at=excluded.updated_at`;
     const statements = rows.map(x => db.prepare(sql).bind(
       x.order_no,x.status,x.guest_name,x.room_type_hint,x.days,x.bottom_price,
-      String(x.booked_rooms),x.platform_stay_range,x.updated_at
+      String(x.booked_rooms),x.platform_stay_range,x.updated_at,x.platform_status,x.platform_status_raw,x.platform_raw_json
     ));
     const version = String(Date.now());
     statements.push(db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at").bind(JSON.stringify(version),now));
