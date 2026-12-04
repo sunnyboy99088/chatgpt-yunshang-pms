@@ -163,7 +163,10 @@ function normalizeToOnlineOrder(raw, nowStr) {
   const statusCode =
     raw?.status !== undefined && raw?.status !== null && raw?.status !== ""
       ? mapRawStatusToCode(raw.status, raw.orderDisplayLabel, raw.checkInStatus, raw.appointmentStatus)
-      : 0;
+      : 4;
+  const rawStatusText=[raw?.status,raw?.appointmentStatus,raw?.checkInStatus,raw?.orderDisplayLabel].map(v=>v==null?"":String(v)).join(" ").toUpperCase();
+  const platformStatus = /REFUND|退款/.test(rawStatusText) ? "refunded"
+    : (statusCode===1 ? "cancelled" : ({0:"accepted",2:"checked_in",3:"new",4:"unknown"})[statusCode] || "unknown");
 
   const usedRoom = String(raw?.used_room ?? raw?.usedRoom ?? raw?.roomNo ?? "").trim();
   // 核销数量完全属于PMS，绝不采信OTA载荷中的同名字段。
@@ -174,7 +177,7 @@ function normalizeToOnlineOrder(raw, nowStr) {
     order_no: orderNo,
     platform: "美团",
     status: statusCode,
-    platform_status: ({0:"accepted",1:"cancelled",2:"checked_in",3:"new",4:"unknown"})[statusCode] || "unknown",
+    platform_status: platformStatus,
     platform_status_raw: [raw?.status,raw?.appointmentStatus,raw?.checkInStatus,raw?.orderDisplayLabel].map(v=>v==null?"":String(v)).join("|"),
     platform_raw_json: JSON.stringify(raw),
     guest_name: guestName,
@@ -262,13 +265,13 @@ export async function onRequestPost({ request, env }) {
         -- 平台状态只允许向前推进，避免旧列表/延迟响应把已接单或已入住回退。
         -- 1=已取消、2=已入住视为终态；4=未知状态不覆盖已知状态。
         status = CASE
-          WHEN online_orders.platform_status = 'cancelled' THEN 1
+          WHEN online_orders.platform_status IN ('cancelled','refunded') THEN 1
           WHEN excluded.platform_status = 'unknown' THEN online_orders.status
           WHEN online_orders.platform_status = 'checked_in' AND excluded.platform_status IN ('accepted','new') THEN 2
           ELSE excluded.status
         END,
         platform_status = CASE
-          WHEN online_orders.platform_status = 'cancelled' THEN 'cancelled'
+          WHEN online_orders.platform_status IN ('cancelled','refunded') THEN online_orders.platform_status
           WHEN excluded.platform_status = 'unknown' THEN online_orders.platform_status
           WHEN online_orders.platform_status = 'checked_in' AND excluded.platform_status IN ('accepted','new') THEN 'checked_in'
           ELSE excluded.platform_status
