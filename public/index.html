@@ -1020,7 +1020,7 @@
     </div>
 
     <div class="alert-box alert-info" style="margin-bottom:14px;">
-      请输入已授权的 Cashier（收银员）、director（主管）或 admin（超级管理员）账号与密码登录。
+      请输入已授权的 Cashier（收银员）、director（管理员）或 admin（超级管理员）账号与密码登录。
     </div>
 
     <div class="form-grid" style="grid-template-columns:1fr;margin-bottom:16px;">
@@ -1768,7 +1768,7 @@
 <div class="modal-backdrop" id="sendRepairModal">
   <div class="modal-box" style="max-width:480px;">
     <div class="modal-header">
-      <span id="sendRepairTitle">送返厂维修（主管及超级管理员）</span>
+      <span id="sendRepairTitle">送返厂维修（管理员及超级管理员）</span>
       <button class="modal-close" onclick="closeModal('sendRepairModal')">×</button>
     </div>
     <div class="modal-body">
@@ -1807,7 +1807,7 @@
 <div class="modal-backdrop" id="finishRepairModal">
   <div class="modal-box" style="max-width:460px;">
     <div class="modal-header">
-      <span>返厂维修结果确认（主管及超级管理员）</span>
+      <span>返厂维修结果确认（管理员及超级管理员）</span>
       <button class="modal-close" onclick="closeModal('finishRepairModal')">×</button>
     </div>
     <div class="modal-body">
@@ -2429,7 +2429,7 @@ function isDirectorRole() { return state.role === 'director'; }
 function canManageRoomComputer() { return isAdminRole() || isDirectorRole(); }
 function canManagePeripheralRepair() { return isAdminRole() || isDirectorRole(); }
 function canAddPeripheral() { return isAdminRole() || isDirectorRole() || state.role === 'cashier'; }
-function roleDisplayName(role) { return role === 'admin' ? '超级管理员' : role === 'director' ? '主管' : '收银员'; }
+function roleDisplayName(role) { return role === 'admin' ? '超级管理员' : role === 'director' ? '管理员' : '收银员'; }
 
 function syncRoleUi() {
   const badge = document.getElementById('topbarRoleBadge');
@@ -2556,7 +2556,7 @@ async function loadAndRenderDbUsers() {
         <td>
           <select id="dbUserRole_${u.id}" ${canEditAccounts ? "" : "disabled"} style="max-width:145px;height:34px !important;line-height:32px !important;font-size:13px !important;">
             <option value="cashier" ${u.role === 'cashier' ? 'selected' : ''}>Cashier（收银员）</option>
-            <option value="director" ${u.role === 'director' ? 'selected' : ''}>director（主管）</option>
+            <option value="director" ${u.role === 'director' ? 'selected' : ''}>director（管理员）</option>
             <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>admin（超级管理员）</option>
           </select>
         </td>
@@ -4706,7 +4706,7 @@ function renderPeripheralsPage() {
     <div class="card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <div>
         <div style="font-weight:700;font-size:16px;">外设库存管理（共 ${state.peripherals.length} 款 · 总库存/在借/维修/可借严格守恒 · 4:3 图鉴）</div>
-        <div style="font-size:12px;color:#64748B;">${isAdmin ? '可新增外设；主管可处理报损修复、返厂维修及报废；超级管理员拥有外设完整管理权限。鼠标悬停图片可看放大图。' : '收银员可新增外设、查看在借明细、按数量归还或报损（不扣押金）及查询流水。鼠标悬停图片可看放大图。'}</div>
+        <div style="font-size:12px;color:#64748B;">${isAdmin ? '可新增外设；管理员可处理报损修复、返厂维修及报废；超级管理员拥有外设完整管理权限。鼠标悬停图片可看放大图。' : '收银员可新增外设、查看在借明细、按数量归还或报损（不扣押金）及查询流水。鼠标悬停图片可看放大图。'}</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn-secondary" onclick="switchPage('cafeRent')">前往网吧外设租借</button>
@@ -4847,7 +4847,7 @@ async function offShelfPeripheral(periId) {if(!['admin','director','cashier'].in
 async function onShelfPeripheral(periId) {if(!['admin','director','cashier'].includes(state.role)){showToast('无权上架外设','error');return;}const p=state.peripherals.find(x=>x.id===periId);if(!p)return;try{await callPeripheralServerAction({action:'shelf',periId,active:true});await refreshPeripheralServerState();showToast(`【${p.name}】已重新上架`,'success');renderPeripheralsPage();}catch(e){showToast(e.message,'error');}}
 
 async function deletePeripheralItem(periId) {
-  if(!['admin','director'].includes(state.role)){showToast('仅主管及超级管理员可删除外设','error');return;}
+  if(!['admin','director'].includes(state.role)){showToast('仅管理员及超级管理员可删除外设','error');return;}
   const p=state.peripherals.find(x=>x.id===periId);if(!p)return;const st=reconcilePeripheralStock(p);
   if(!canDeletePeripheralItem(p,st)){showToast(`【${p.name}】需先下架且总库存为0才能删除`,'error');return;}
   try{await callPeripheralServerAction({action:'delete_peripheral',periId});await refreshPeripheralServerState();showToast(`已删除外设【${p.name}】`,'success');renderPeripheralsPage();}
@@ -4855,7 +4855,7 @@ async function deletePeripheralItem(periId) {
 }
 
 async function repairDamagedItem(dmgId) {
-  if (!canManagePeripheralRepair()) { showToast('仅主管及超级管理员可处理报损清单', 'error'); return; }
+  if (!canManagePeripheralRepair()) { showToast('仅管理员及超级管理员可处理报损清单', 'error'); return; }
   const dmg = state.damageList.find(d => d.id === dmgId); if (!dmg) return;
   try {
     await callPeripheralServerAction({ action: 'damage_repair', incidentId: dmgId, note: '报损修复完成，恢复可借' });
@@ -4865,7 +4865,7 @@ async function repairDamagedItem(dmgId) {
 }
 
 function openDamageToFactoryModal(dmgId) {
-  if (!canManagePeripheralRepair()) { showToast('仅主管及超级管理员可转返厂维修', 'error'); return; }
+  if (!canManagePeripheralRepair()) { showToast('仅管理员及超级管理员可转返厂维修', 'error'); return; }
   const dmg = state.damageList.find(d => d.id === dmgId);
   if (!dmg) return;
   state.modalCtx.dmgToFactoryId = dmgId;
@@ -5187,7 +5187,7 @@ async function submitNewPeripheral() {
 }
 
 function openAdjustStockModal(periId) {
-  if (!['admin','director'].includes(state.role)) { showToast('仅主管及超级管理员可调整库存', 'error'); return; }
+  if (!['admin','director'].includes(state.role)) { showToast('仅管理员及超级管理员可调整库存', 'error'); return; }
   reconcileAllPeripherals();
   const p = state.peripherals.find(x => x.id === periId);
   if (!p) return;
@@ -5214,7 +5214,7 @@ async function submitAdjustStock() {
 }
 
 function openSendRepairModal(periId) {
-  if (!canManagePeripheralRepair()) { showToast('仅主管及超级管理员可送返厂维修', 'error'); return; }
+  if (!canManagePeripheralRepair()) { showToast('仅管理员及超级管理员可送返厂维修', 'error'); return; }
   reconcileAllPeripherals();
   const p = state.peripherals.find(x => x.id === periId);
   if (!p) return;
@@ -6130,7 +6130,7 @@ function renderRoomManagePage() {
     <div class="card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <div>
         <div style="font-weight:700;font-size:16px;">房间管理（共 ${state.rooms.length} 间房）</div>
-        <div style="font-size:12px;color:#64748B;">${isAdmin ? '超级管理员可管理房间、房型、价格及电脑配置。' : canEditPc ? '主管可添加房间、修改电脑配置，不可修改房号、房型或房价。' : '收银员只读查看房间信息。'}</div>
+        <div style="font-size:12px;color:#64748B;">${isAdmin ? '超级管理员可管理房间、房型、价格及电脑配置。' : canEditPc ? '管理员可添加房间、修改电脑配置，不可修改房号、房型或房价。' : '收银员只读查看房间信息。'}</div>
       </div>
       <button class="btn-primary" ${['admin','director'].includes(state.role) ? '' : 'disabled'} onclick="openAddRoomModal()">+ 添加新房间</button>
     </div>
@@ -6184,7 +6184,7 @@ function renderRoomManagePage() {
 }
 
 async function saveRoomManageRow(roomId) {
-  if (!canManageRoomComputer()) { showToast('仅主管及超级管理员可修改电脑配置', 'error'); return; }
+  if (!canManageRoomComputer()) { showToast('仅管理员及超级管理员可修改电脑配置', 'error'); return; }
   const r = state.rooms.find(x => x.id === roomId); if (!r) return;
   const isAdmin = state.role === 'admin';
   const payload = {
@@ -6216,7 +6216,7 @@ async function deleteRoomRow(roomId) {
 }
 
 function openAddRoomModal() {
-  if (!['admin','director'].includes(state.role)) { showToast('仅主管及超级管理员可添加新房间', 'error'); return; }
+  if (!['admin','director'].includes(state.role)) { showToast('仅管理员及超级管理员可添加新房间', 'error'); return; }
   document.getElementById('newRoomId').value = '';
   document.getElementById('newRoomType').value = '豪华双人开黑房';
   document.getElementById('newRoomDayPrice').value = 288;
@@ -6248,7 +6248,7 @@ function escapeHtml(value) {
 
 function renderSettingsPage() {
   const isAdmin = state.role === 'admin';
-  const canManageCategories = ['admin','director'].includes(state.role);
+  const canManageCategories = state.role === 'admin';
   const canCreateStaff = ['admin','director'].includes(state.role);
   const container = document.getElementById('settingsPageContainer');
 
@@ -6284,7 +6284,7 @@ function renderSettingsPage() {
 
     <!-- 外设分类管理：支持增加、删除、修改和排序 -->
     <div class="card" style="margin-bottom:16px;">
-      <div style="font-weight:700;font-size:15px;margin-bottom:4px;">外设分类管理（主管及超级管理员可增加、删除、修改和排序）</div>
+      <div style="font-weight:700;font-size:15px;margin-bottom:4px;">外设分类管理（管理员及超级管理员可增加、删除、修改和排序）</div>
       <div style="font-size:12px;color:#64748B;margin-bottom:10px;">调整外设分类顺序或增删改分类名称后，外设库存管理、酒店租借与网吧租借分类筛选立即同步。</div>
       <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
         ${state.peripheralCategories.map((cat, idx) => `
@@ -6310,7 +6310,7 @@ function renderSettingsPage() {
 
     <!-- 员工与管理员账号管理（持久化存储在 D1 数据库 users 表） -->
     <div class="card" style="margin-bottom:16px;">
-      <div style="font-weight:700;font-size:15px;margin-bottom:4px;">员工与管理员账号管理（云端数据库验证 · 主管可创建收银员并重置密码；超级管理员可完整管理员工账号）</div>
+      <div style="font-weight:700;font-size:15px;margin-bottom:4px;">员工与管理员账号管理（云端数据库验证 · 管理员可创建收银员并重置密码；超级管理员可完整管理员工账号）</div>
       <div style="font-size:12px;color:#64748B;margin-bottom:10px;">Cashier、director 与 admin 三种角色各自独立，密码经加盐哈希后保存至云端数据库。</div>
       <div class="table-wrap" style="margin-bottom:12px;">
         <table>
@@ -6342,7 +6342,7 @@ function renderSettingsPage() {
           <label class="form-label">账号角色 *</label>
           <select id="newAccountRole" ${isAdmin ? '' : 'disabled'}>
             <option value="cashier">Cashier（收银员）</option>
-            <option value="director">director（主管）</option>
+            <option value="director">director（管理员）</option>
             <option value="admin">admin（超级管理员）</option>
           </select>
         </div>
@@ -6358,7 +6358,7 @@ function renderSettingsPage() {
 
     <!-- 线上核销平台管理：与外设分类管理采用统一列表卡片样式 -->
     <div class="card" style="margin-bottom:16px;">
-      <div style="font-weight:700;font-size:15px;margin-bottom:4px;">线上核销平台管理（主管及超级管理员可添加、启用和停用；超级管理员可修改、删除和排序）</div>
+      <div style="font-weight:700;font-size:15px;margin-bottom:4px;">线上核销平台管理（管理员及超级管理员可添加、启用和停用；超级管理员可修改、删除和排序）</div>
       <div style="font-size:12px;color:#64748B;margin-bottom:10px;">调整平台顺序、修改平台名称或启用/停用后，入住核销、续住及相关线上订单平台选项同步更新。</div>
       <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
         ${state.otaPlatforms.map((p, index) => `
