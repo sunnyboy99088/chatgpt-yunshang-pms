@@ -5482,8 +5482,11 @@ async function submitCafeRent() {
       done++;
     }
     await loadTopbarShiftContext();
-    renderAll();
-    if(state.currentPage==='handover')await refreshHandoverPageSnapshot(true);
+    updateTopBar();
+    if(state.currentPage==='cafeRent')renderCafeRentPage();
+    else if(state.currentPage==='peripherals')renderPeripheralsPage();
+    else if(state.currentPage==='handover')await refreshHandoverPageSnapshot(true);
+    else if(state.currentPage==='stats')renderStatsPage();
     window.__pmsCafeRentSubmitting=false;
     showToast(`网吧 ${machineNo}机 已借出 ${done} 种外设，实收租金 ¥${total.toFixed(2)}`,'success');
   }catch(e){window.__pmsCafeRentSubmitting=false;showToast(e.message+`。已成功提交 ${done} 种，请刷新核对，避免重复提交。`,'error');}
