@@ -30,7 +30,7 @@ export async function onRequestPost(c){
    if(action!=="room_borrow"&&(ix<0||qty>num(arr[ix].qty)))return fail("房间在借数量不足",409);
    const fault=action==="room_damage"?txt(b.fault,500):"";
    if(action==="room_damage"&&!fault)return fail("报损必须填写故障说明");
-   if(action==="room_borrow"){if(ix>=0)arr[ix].qty=num(arr[ix].qty)+qty;else arr.push({periId:id,name:p.name,qty,time:at});}
+   if(action==="room_borrow"){if(ix>=0)arr[ix].qty=num(arr[ix].qty)+qty;else arr.push({periId:id,name:p.name,category:p.category||"",qty,time:at});}
    else{arr[ix].qty-=qty;if(arr[ix].qty<=0)arr.splice(ix,1);}
    stay.peripherals=arr;
    const marker=`peripheral:${key}`,damageId=action==="room_damage"?`PI${crypto.randomUUID().replace(/-/g,"")}`:"";
