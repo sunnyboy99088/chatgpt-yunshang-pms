@@ -6094,7 +6094,7 @@ function renderAuditPage() {
     return;
   }
 
-  const pendingItems = state.ledger.filter(l => (l.payMode === 'offline' && (l.auditStatus === 'pending' || l.auditStatus === 'flagged_refund')) || (l.payMode === 'online' && l.bizType === 'checkin' && Boolean(l.otaOrderNo) && l.auditStatus === 'pending'));
+  const pendingItems = state.ledger.filter(l => (l.payMode === 'offline' && (l.auditStatus === 'pending' || l.auditStatus === 'flagged_refund')) || (l.payMode === 'online' && l.bizType === 'checkin' && (Boolean(l.otaOrderNo) || ['美团','携程'].includes(l.channel)) && l.auditStatus === 'pending'));
 
   const otaOrdersForAudit = (state.onlineOrders || []).filter(o => Array.isArray(o.orderRooms) && o.orderRooms.length);
   const otaAuditRows = otaOrdersForAudit.flatMap(o => o.orderRooms.map(unit => {
