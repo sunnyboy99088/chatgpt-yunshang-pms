@@ -90,7 +90,12 @@ export async function onRequestPost(c){
     await db.batch(statements);
     const saved=await db.prepare("SELECT event_id FROM inventory_audit_events WHERE event_id=?1").bind(eventId).first();
     if(!saved)return fail("库存已变化，租借未完成，请刷新后重试",409);
-    return jsonResp({ok:true,rental:{id:rentalId,guestName:guest,idCard:card,phone,machineNo:machine,periId:id,periName:p.name,qty,rentFee:rent,deposit,channel,rentTime:at,operator:u.displayName}});
+    const versionRow=await db.prepare("SELECT cfg_value FROM system_config WHERE cfg_key='syncVersion'").first();
+    let version=String(versionRow?.cfg_value||"");try{version=JSON.parse(version);}catch{}
+    return jsonResp({ok:true,rental:{id:rentalId,guestName:guest,idCard:card,phone,machineNo:machine,periId:id,periName:p.name,qty,rentFee:Math.round(rent*100)/100,deposit:Math.round(deposit*100)/100,channel,rentTime:at,operator:u.displayName},
+      peripheral:{id,available:expectedAvailable},
+      financeEvent:{eventId:'cafe-rental:'+rentalId+':posted',rentalId,eventKind:'rental_posted',amount:Math.round(rent*100)/100,deposit:Math.round(deposit*100)/100,channel,bizDate:shift.business_date,shiftName:shift.shift_name,createdAt:at,handoverId:'',guestName:guest,machineNo:machine,periName:p.name,qty,operator:u.displayName},
+      version});
    }catch(err){console.error("网吧外设租借事务失败",err);return fail("租借未完成，库存、租赁记录和流水均已回滚，请刷新后重试",409);}
   }
   if(action==="cafe_return"||action==="cafe_damage"){
