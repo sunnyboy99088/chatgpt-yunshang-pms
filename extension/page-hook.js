@@ -24,7 +24,7 @@
         arrival: o.arrival,
         departure: o.departure,
         liveDays: o.liveDays,
-        totalCostPrice: o.totalCostPrice ?? o.totalCost ?? o.preTaxCost ??
+        totalCostPrice: o.totalCostPrice ?? o.amount ?? o.totalCost ?? o.preTaxCost ??
           o.orderRateInfo?.costRateInfo?.finalTotal ??
           (Array.isArray(o.orderRoomPrices) ? o.orderRoomPrices.reduce((sum, p) => sum + (Number(p?.costPrice) || 0) * Math.max(1, Number(p?.quantity) || 1), 0) : undefined),
         orderStatusType: o.orderStatusType,
