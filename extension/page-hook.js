@@ -4,7 +4,7 @@
 
   const lastRequest = { meituan: null, ctrip: null };
   let ctripDetailTemplate = null;
-  let ctripRuntimeConfig = { detailPath: "/restapi/soa2/27204/getOrderDetail", listPath: "orderList", fields: {}, costPriority: [], statusRules: [] };
+  let ctripRuntimeConfig = { detailPath: "/restapi/soa2/27204/getOrderDetail", listEndpointPath: "", listPath: "orderList", fields: {}, costPriority: [], statusRules: [] };
   const getPath = (obj, path) => String(path || "").split(".").reduce((v,k) => v == null ? undefined : v[k], obj);
   let lastKnownHotelId = "";
   let lastCtripList = [];
@@ -136,9 +136,10 @@
     const list = findList(data);
     return list ? { platform, kind: "list", orders: sanitize(platform, list), total: Number(data?.data?.total ?? data?.total ?? data?.totalCount ?? list.length) } : null;
   };
-  const emit = (platform, data) => {
+  const emit = (platform, data, requestUrl = "") => {
     const payload = extract(platform, data);
     if (!payload) return;
+    if (platform === "ctrip" && payload.kind === "list" && ctripRuntimeConfig.listEndpointPath) { try { if (!new URL(requestUrl, location.href).pathname.includes(ctripRuntimeConfig.listEndpointPath)) return; } catch { return; } }
     window.postMessage({ source: "YSPMS_OTA_CAPTURE", payload: { ...payload, capturedAt: Date.now() } }, "*");
     if (platform === "ctrip" && payload.kind === "list") {
       lastCtripList = ctripList(data) || [];
@@ -231,7 +232,7 @@
     if (platform) response.clone().json().then(data => {
       const payload = extract(platform, data);
       if (payload?.kind === "list") lastRequest[platform] = captured;
-      emit(platform, data);
+      emit(platform, data, url);
     }).catch(() => {});
     return response;
   };
@@ -258,14 +259,14 @@
           const data = this.responseType === "json" ? this.response : JSON.parse(this.responseText);
           const payload = extract(req.platform, data);
           if (payload?.kind === "list") lastRequest[req.platform] = req;
-          emit(req.platform, data);
+          emit(req.platform, data, req.url);
         } catch {}
       }, { once: true });
     }
     return xhrSend.call(this, body);
   };
 
-  window.addEventListener("message", event => { if (event.source === window && event.data?.source === "YSPMS_CTRIP_CONFIG" && event.data.config) { const c=event.data.config; if(typeof c.detailPath==="string"&&c.detailPath.startsWith("/")) ctripRuntimeConfig.detailPath=c.detailPath; if(typeof c.listPath==="string"&&c.listPath.trim()) ctripRuntimeConfig.listPath=c.listPath; if(c.fields&&typeof c.fields==="object") ctripRuntimeConfig.fields=c.fields; if(Array.isArray(c.costPriority)) ctripRuntimeConfig.costPriority=c.costPriority; if(Array.isArray(c.statusRules)) ctripRuntimeConfig.statusRules=c.statusRules; } });
+  window.addEventListener("message", event => { if (event.source === window && event.data?.source === "YSPMS_CTRIP_CONFIG" && event.data.config) { const c=event.data.config; if(typeof c.detailPath==="string"&&c.detailPath.startsWith("/")) ctripRuntimeConfig.detailPath=c.detailPath; if(typeof c.listEndpointPath==="string") ctripRuntimeConfig.listEndpointPath=c.listEndpointPath; if(typeof c.listPath==="string"&&c.listPath.trim()) ctripRuntimeConfig.listPath=c.listPath; if(c.fields&&typeof c.fields==="object") ctripRuntimeConfig.fields=c.fields; if(Array.isArray(c.costPriority)) ctripRuntimeConfig.costPriority=c.costPriority; if(Array.isArray(c.statusRules)) ctripRuntimeConfig.statusRules=c.statusRules; } });
   window.addEventListener("message", async event => {
     if (event.source !== window || event.data?.source !== "YSPMS_OTA_CONTROL") return;
     const platform = event.data.platform;
