@@ -253,7 +253,14 @@ export async function onRequestPost({ request, env }) {
         ?18, ?19
       )
       ON CONFLICT(order_no) DO UPDATE SET
-        status = excluded.status,
+        -- 平台状态只允许向前推进，避免旧列表/延迟响应把已接单或已入住回退。
+        -- 1=已取消、2=已入住视为终态；4=未知状态不覆盖已知状态。
+        status = CASE
+          WHEN online_orders.status = 1 THEN 1
+          WHEN excluded.status = 4 THEN online_orders.status
+          WHEN online_orders.status = 2 AND excluded.status IN (0, 3) THEN 2
+          ELSE excluded.status
+        END,
         guest_name = CASE
           WHEN excluded.guest_name != '' THEN excluded.guest_name
           ELSE online_orders.guest_name
