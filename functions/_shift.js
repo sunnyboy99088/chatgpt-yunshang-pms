@@ -27,11 +27,6 @@ export async function getActiveShift(db, user = null) {
       VALUES(1,?1,?2,?3,?4,?5)`).bind(scheduled.shift_name, scheduled.business_date, user?.id || '', user?.displayName || '系统自动排班', at).run();
     row = await db.prepare("SELECT shift_name,business_date,opened_by,opened_by_name,opened_at FROM pms_active_shift WHERE id=1").first();
   }
-  if (row && (row.shift_name !== scheduled.shift_name || row.business_date !== scheduled.business_date)) {
-    const at = `${scheduled.local_date} ${scheduled.local_time}`;
-    await db.prepare(`UPDATE pms_active_shift SET shift_name=?1,business_date=?2,opened_by_name='系统自动排班',opened_at=?3
-      WHERE id=1`).bind(scheduled.shift_name, scheduled.business_date, at).run();
-    row = await db.prepare("SELECT shift_name,business_date,opened_by,opened_by_name,opened_at FROM pms_active_shift WHERE id=1").first();
-  }
+  // 不按09:00/21:00自动切换；当前班次只能由人工交班操作修改。
   return row;
 }
