@@ -97,14 +97,16 @@ function mapRawStatusToCode(rawStatus, rawLabel, rawCheckInStatus, rawAppointmen
     label.includes("已入住") || label.includes("已入住房") || label.includes("已消费")
   ) return 2;
 
+  // ACCEPTED / appointmentStatus=1050 / checkInStatus=2 是明确的已接单信号，
+  // 优先级必须高于 orderDisplayLabel="新订"；美团已接单订单仍可能保留“新订”展示标签。
+  if (
+    s === "ACCEPTED" || appointmentStatus === "1050" || checkInStatus === "2"
+  ) return 0;
+
   if (
     s === "NEW_ORDER" || appointmentStatus === "1020" || checkInStatus === "1" ||
     label.includes("新订") || label.includes("待接单") || label.includes("未接单")
   ) return 3;
-
-  if (
-    s === "ACCEPTED" || appointmentStatus === "1050" || checkInStatus === "2"
-  ) return 0;
 
   // 不认识的状态不能误当成可核销订单。
   return 4;
