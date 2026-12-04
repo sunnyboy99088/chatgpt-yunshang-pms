@@ -60,6 +60,16 @@
     }
     return undefined;
   };
+  const configuredStatus = o => {
+    const type = String(configuredValue(o,"statusType") ?? o.orderStatusType ?? "").trim();
+    const desc = String(configuredValue(o,"statusDesc") ?? o.orderStatusDesc ?? "").trim();
+    for (const rule of (Array.isArray(ctripRuntimeConfig.statusRules) ? ctripRuntimeConfig.statusRules : [])) {
+      const typeOk = !rule.type || String(rule.type).toLowerCase() === type.toLowerCase();
+      const descriptions = Array.isArray(rule.descriptions) ? rule.descriptions : [];
+      if (typeOk && descriptions.some(x => desc.includes(String(x)))) return String(rule.result || "");
+    }
+    return "";
+  };
   const sanitize = (platform, list, verifiedDetail = false) => {
     if (!Array.isArray(list)) return [];
     if (platform === "ctrip") {
@@ -77,6 +87,7 @@
         _detailVerified: verifiedDetail,
         orderStatusType: configuredValue(o,"statusType") ?? o.orderStatusType,
         orderStatusDesc: configuredValue(o,"statusDesc") ?? o.orderStatusDesc,
+        _configuredStatus: configuredStatus(o),
         orderType: o.orderType,
         orderTypeDesc: o.orderTypeDesc
       }));
