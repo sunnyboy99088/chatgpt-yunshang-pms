@@ -7167,6 +7167,11 @@ restoreExistingAuthSession();
     .pms-ota-hover-detail>div{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;padding:3px 0}
     .pms-ota-hover-detail span{color:#64748B;white-space:nowrap;flex-shrink:0}
     .pms-ota-hover-detail strong{color:#0F172A;text-align:right;font-weight:600;overflow-wrap:anywhere}
+    /* 下拉列表及每个选项严格限制在原下拉框宽度内，超出文字截断 */
+    .pms-ota-select-wrap,.pms-ota-select-trigger,.pms-ota-select-list,.pms-ota-option{box-sizing:border-box}
+    .pms-ota-select-list{width:100%;min-width:0;max-width:100%;padding:4px;overflow-x:hidden}
+    .pms-ota-option{width:100%;max-width:100%;min-width:0;padding-left:9px;padding-right:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .pms-ota-select-trigger{box-sizing:border-box;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   `;
   document.head.appendChild(css);
   ids.forEach(id=>enhance(document.getElementById(id)));
