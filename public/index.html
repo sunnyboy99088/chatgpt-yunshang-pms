@@ -3527,7 +3527,7 @@ function onResOnlinePlatformChange() {
   }
 
   sel.innerHTML = orders.map(o =>
-    `<option value="${o.orderNo}">${o.orderNo} · ${o.guestName} (${o.days}晚 / ¥${o.bottomPrice})</option>`
+    `<option value="${o.orderNo}">${o.orderNo} · ${o.guestName} · 平台：${getOtaPlatformStatusLabel(o)} · PMS：${getOtaPmsStatusLabel(o)} · ${getOtaPmsRegisteredRooms(o)}/${Math.max(1,Number(o.bookedRooms)||1)}间</option>`
   ).join('');
   if (btn) btn.disabled = false;
   onSelectResOnlineOrder();
@@ -3911,6 +3911,7 @@ async function submitCheckIn() {
         ord.pmsCurrentStayingRooms=Math.max(0,Number(ord.pmsCurrentStayingRooms||0))+1;
         ord.pmsCheckinStatus=ord.redeemedRooms>=booked?'fully_checked_in':'partially_checked_in';
         ord.used=ord.redeemedRooms>=booked;
+        ord.reservedRoom='';
         ord.usedRoom=ord.usedRoom?`${ord.usedRoom}/${roomId}`:roomId;
       }
     }
@@ -4406,7 +4407,7 @@ function onExtOnlinePlatformChange() {
   }
 
   sel.innerHTML = orders.map(o =>
-    `<option value="${o.orderNo}">${o.orderNo} · ${o.guestName} (${o.days}晚 / 底价¥${o.bottomPrice})</option>`
+    `<option value="${o.orderNo}">${o.orderNo} · ${o.guestName} · 平台：${getOtaPlatformStatusLabel(o)} · PMS：${getOtaPmsStatusLabel(o)} · ${getOtaPmsRegisteredRooms(o)}/${Math.max(1,Number(o.bookedRooms)||1)}间</option>`
   ).join('');
   if (warnBox) warnBox.style.display = 'none';
   if (submitBtn) submitBtn.disabled = false;
