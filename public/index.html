@@ -3939,7 +3939,6 @@ async function submitCheckIn() {
     }
     // 入住 API 已在单个 D1 原子事务中完成房态、财务、外设库存及审计写入。
     // 前端已应用接口返回的数据，不再额外请求全量 bootstrap 和班次接口，避免入住后重复读取整库。
-    if (state.currentPage === 'handover') await refreshHandoverPageSnapshot(true);
     closeModal('checkInModal'); renderAll();
     showToast(`${roomId}房办理入住成功！服务端已记账，房费¥${Number(data.fee || 0).toFixed(2)}，押金¥${Number(data.deposit || 0).toFixed(2)}`, 'success');
   } catch (err) {
