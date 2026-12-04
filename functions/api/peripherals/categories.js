@@ -21,7 +21,7 @@ async function listCategories(db) {
 export async function onRequestPost(context) {
   const user = await getAuthenticatedUser(context);
   if (!user) return fail("未登录或登录已过期", 401);
-  if (!["admin", "director"].includes(user.role)) return fail("仅主管及超级管理员可以管理外设分类", 403);
+  if (user.role !== "admin") return fail("仅超级管理员可以管理外设分类", 403);
 
   let body;
   try { body = await context.request.json(); } catch { return fail("请求格式错误"); }
