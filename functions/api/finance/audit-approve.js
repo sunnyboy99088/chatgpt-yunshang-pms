@@ -23,7 +23,8 @@ export async function onRequestPost(context) {
   const current = await db.prepare("SELECT id,biz_date,shift,pay_mode,audit_status,fee,deposit,room_id,guest_name FROM ledger_records WHERE id=?1")
     .bind(ledgerId).first();
   if (!current) return fail("找不到对应财务流水", 404);
-  if (current.pay_mode !== "offline") return fail("只有线下收款流水需要夜审核准", 409);
+  const isOtaCheckin = current.pay_mode === "online" && current.biz_type === "checkin";
+  if (current.pay_mode !== "offline" && !isOtaCheckin) return fail("当前流水不属于需要夜审核准的业务", 409);
   if (current.audit_status === "approved") return jsonResp({ ok: true, alreadyApproved: true, ledgerId });
   if (!["pending", "flagged_refund"].includes(String(current.audit_status))) {
     return fail("当前流水状态不允许核准，请刷新后核对", 409);
@@ -35,7 +36,7 @@ export async function onRequestPost(context) {
   try {
     await db.batch([
       db.prepare(`UPDATE ledger_records SET audit_status='approved'
-        WHERE id=?1 AND pay_mode='offline' AND audit_status IN ('pending','flagged_refund')`)
+        WHERE id=?1 AND ((pay_mode='offline' AND audit_status IN ('pending','flagged_refund')) OR (pay_mode='online' AND biz_type='checkin' AND audit_status='pending'))`)
         .bind(ledgerId),
       db.prepare(`INSERT INTO finance_audit_events
         (event_id,ledger_id,event_kind,amount,deposit,biz_date,shift_name,operator_id,operator_name,operator_role,created_at,payload_json)
