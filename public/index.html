@@ -5469,6 +5469,7 @@ async function submitCafeRent() {
   const items=[];let raw=0;
   for(const chk of checked){const periId=chk.dataset.cafeMultiChk;const qty=Math.max(1,parseInt(document.querySelector(`[data-cafe-multi-qty="${periId}"]`)?.value,10)||1);const p=state.peripherals.find(x=>x.id===periId);if(!p||!p.active||p.available<qty){showToast(`【${p?p.name:periId}】可借库存不足`,'error');return;}const itemRaw=qty*p.rentFee;raw+=itemRaw;items.push({p,qty,itemRaw});}
   const total=waiveAll?0:Math.max(0,raw-discount);const ratio=raw>0?total/raw:0;let allocated=0;let done=0;
+  window.__pmsCafeRentSubmitting=true;
   try{
     for(let i=0;i<items.length;i++){
       const x=items[i];let fee;
@@ -5483,8 +5484,9 @@ async function submitCafeRent() {
     await loadTopbarShiftContext();
     renderAll();
     if(state.currentPage==='handover')await refreshHandoverPageSnapshot(true);
+    window.__pmsCafeRentSubmitting=false;
     showToast(`网吧 ${machineNo}机 已借出 ${done} 种外设，实收租金 ¥${total.toFixed(2)}`,'success');
-  }catch(e){showToast(e.message+`。已成功提交 ${done} 种，请刷新核对，避免重复提交。`,'error');}
+  }catch(e){window.__pmsCafeRentSubmitting=false;showToast(e.message+`。已成功提交 ${done} 种，请刷新核对，避免重复提交。`,'error');}
 }
 
 function returnCafeRent(cfId, action = 'return', overrideQty = null) {
