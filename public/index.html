@@ -2703,6 +2703,8 @@ async function toggleDbUserEnabled(userId, enabledVal) {
     return;
   }
   showToast(enabledVal ? '账号已启用' : '账号已停用', 'success');
+  renderOtaInterfacePlatformOptions();
+  if(state.role==="admin") loadOtaInterfaceRules();
   loadAndRenderDbUsers();
 }
 
@@ -6495,25 +6497,33 @@ function renderSettingsPage() {
         <button class="btn-primary" ${['admin','director'].includes(state.role) ? '' : 'disabled'} onclick="addOtaPlatform()">+ 添加线上平台</button>
       </div>
     </div>
-    <div class="card" style="margin-bottom:16px;">
-      <div style="font-weight:700;font-size:15px;margin-bottom:6px;">携程接口规则配置</div>
-      <div style="font-size:12px;color:#64748B;margin-bottom:10px;">仅影响携程抓取与解析，不影响美团同步和财务流程。配置保存到D1，扩展下次刷新携程后台时读取。</div>
-      <label>详情接口路径<input id="ctripDetailPath" type="text" style="width:100%;"></label>
-      <label>订单列表接口路径（留空则自动识别）<input id="ctripListEndpointPath" type="text" style="width:100%;" placeholder="/接口路径"></label>
-      <label>列表响应字段路径<input id="ctripListPath" type="text" style="width:100%;"></label>
-      <label>订单字段映射规则（JSON）<textarea id="ctripFields" rows="7" style="width:100%;font-family:monospace;"></textarea></label>
-      <label>酒店底价提取优先级（JSON数组）<textarea id="ctripCostPriority" rows="4" style="width:100%;font-family:monospace;"></textarea></label>
-      <label>平台状态识别规则（JSON数组）<textarea id="ctripStatusRules" rows="5" style="width:100%;font-family:monospace;"></textarea></label>
-      <button class="btn-primary" onclick="saveCtripInterfaceRules()">保存携程接口规则</button> <button class="btn-secondary" onclick="loadCtripInterfaceRules()">重新读取</button> <button class="btn-secondary" onclick="resetCtripInterfaceRules()">恢复默认</button>
-      <div id="ctripConfigStatus" style="font-size:12px;color:#64748B;margin-top:8px;"></div>
+    <div style="border-top:1px solid #E2E8F0;margin-top:14px;padding-top:14px;">
+      <div style="font-weight:700;font-size:15px;margin-bottom:4px;">平台接口规则配置</div>
+      <div style="font-size:12px;color:#64748B;margin-bottom:10px;">在本平台管理中统一配置；每个平台规则独立保存到D1，修改规则无需修改源码或重新部署。自定义平台可先保存规则，实际抓取仍需对应平台适配器支持。</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+        <select id="otaInterfacePlatform" style="max-width:260px;" onchange="loadOtaInterfaceRules()"></select>
+        <button class="btn-secondary btn-sm" type="button" onclick="loadOtaInterfaceRules()">重新读取</button>
+        <button class="btn-secondary btn-sm" type="button" onclick="resetOtaInterfaceRules()">恢复默认</button>
+      </div>
+      <label>详情接口路径<input id="otaDetailPath" type="text" style="width:100%;" placeholder="/接口路径；无详情接口可留空"></label>
+      <label>列表接口路径（留空则自动识别）<input id="otaListEndpointPath" type="text" style="width:100%;" placeholder="/接口路径"></label>
+      <label>列表响应字段路径<input id="otaListPath" type="text" style="width:100%;" placeholder="例如 orderList"></label>
+      <label>订单字段映射规则（JSON）<textarea id="otaFields" rows="7" style="width:100%;font-family:monospace;"></textarea></label>
+      <label>酒店收入/底价提取优先级（JSON数组）<textarea id="otaCostPriority" rows="4" style="width:100%;font-family:monospace;"></textarea></label>
+      <label>平台状态识别规则（JSON数组）<textarea id="otaStatusRules" rows="5" style="width:100%;font-family:monospace;"></textarea></label>
+      <button class="btn-primary" type="button" onclick="saveOtaInterfaceRules()">保存当前平台规则</button>
+      <span id="otaConfigStatus" style="font-size:12px;color:#64748B;margin-left:8px;"></span>
     </div>
   `;
   loadAndRenderDbUsers();
 }
 
-async function loadCtripInterfaceRules(){if(state.role!=="admin")return;const el=id=>document.getElementById(id);try{const r=await fetch("/api/integrations/ctrip-config",{cache:"no-store"});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"读取失败");const c=d.config||{};el("ctripDetailPath").value=c.detailPath||"/restapi/soa2/27204/getOrderDetail";el("ctripListEndpointPath").value=c.listEndpointPath||"";el("ctripListPath").value=c.listPath||"orderList";el("ctripFields").value=JSON.stringify(c.fields||{},null,2);el("ctripCostPriority").value=JSON.stringify(c.costPriority||[],null,2);el("ctripStatusRules").value=JSON.stringify(c.statusRules||[],null,2);el("ctripConfigStatus").textContent="已读取D1配置";}catch(e){el("ctripConfigStatus").textContent="读取失败："+e.message;}}
-async function saveCtripInterfaceRules(){if(state.role!=="admin")return;const el=id=>document.getElementById(id);try{const config={detailPath:el("ctripDetailPath").value.trim(),listEndpointPath:el("ctripListEndpointPath").value.trim(),listPath:el("ctripListPath").value.trim(),fields:JSON.parse(el("ctripFields").value||"{}"),costPriority:JSON.parse(el("ctripCostPriority").value||"[]"),statusRules:JSON.parse(el("ctripStatusRules").value||"[]")};const r=await fetch("/api/integrations/ctrip-config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({config})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"保存失败");if(d.version)__pmsDbVersion=d.version;el("ctripConfigStatus").textContent="保存成功；刷新携程后台后扩展读取新规则";showToast("携程接口规则已保存","success");}catch(e){el("ctripConfigStatus").textContent="保存失败："+e.message;showToast("携程规则保存失败："+e.message,"error");}}
-function resetCtripInterfaceRules(){const el=id=>document.getElementById(id);el("ctripDetailPath").value="/restapi/soa2/27204/getOrderDetail";el("ctripListEndpointPath").value="";el("ctripListPath").value="orderList";el("ctripFields").value=JSON.stringify({orderId:["orderId","orderID","detail.orderID","detail.orderId"],formID:["formID","formId"],hotel:["hotel","hotelID","hotelId"],guestName:["clientName","guestName"],roomName:["roomName"],arrival:["arrival"],departure:["departure"],nights:["liveDays","nights"],quantity:["quantity"],statusType:["orderStatusType"],statusDesc:["orderStatusDesc"]},null,2);el("ctripCostPriority").value=JSON.stringify(["totalCost","orderRateInfo.costRateInfo.finalTotal","orderRoomPrices.costPrice*quantity","preTaxCost"],null,2);el("ctripStatusRules").value=JSON.stringify([{type:"CheckIn",descriptions:["已入住","已过离店日期"],result:"checked_in"},{type:"Canceled",descriptions:["已取消"],result:"cancelled"},{type:"",descriptions:["已确认","待入住","已接单"],result:"accepted"}],null,2);el("ctripConfigStatus").textContent="默认值已填入，请保存后生效";}
+function otaInterfacePlatformKey(){const id=String(document.getElementById("otaInterfacePlatform")?.value||"");const p=state.otaPlatforms.find(x=>String(x.id)===id);if(!p)return id;const n=String(p.name||"").toLowerCase();if(n.includes("携程")||n.includes("ctrip")||n.includes("去哪儿")||n.includes("同程"))return "ctrip";if(n.includes("美团")||n.includes("meituan"))return "meituan";return id.replace(/[^a-z0-9_-]/gi,"_").toLowerCase().slice(0,80);}
+function otaInterfaceDefaults(platform){if(platform==="ctrip")return {detailPath:"/restapi/soa2/27204/getOrderDetail",listEndpointPath:"",listPath:"orderList",fields:{orderId:["orderId","orderID","detail.orderID","detail.orderId"],formID:["formID","formId"],hotel:["hotel","hotelID","hotelId"],guestName:["clientName","guestName"],roomName:["roomName"],arrival:["arrival"],departure:["departure"],nights:["liveDays","nights"],quantity:["quantity"],statusType:["orderStatusType"],statusDesc:["orderStatusDesc"]},costPriority:["totalCost","orderRateInfo.costRateInfo.finalTotal","orderRoomPrices.costPrice*quantity","preTaxCost"],statusRules:[{type:"CheckIn",descriptions:["已入住","已过离店日期"],result:"checked_in"},{type:"Canceled",descriptions:["已取消"],result:"cancelled"},{type:"",descriptions:["已确认","待入住","已接单"],result:"accepted"}]};if(platform==="meituan")return {detailPath:"",listEndpointPath:"",listPath:"",fields:{orderId:["orderId","orderNo"],guestName:["contacts.0.name"],roomName:["roomName"],arrival:["checkInDateString"],departure:["checkOutDateString"],quantity:["roomCount"],statusType:["status","checkInStatus"]},costPriority:["realFloorPrice"],statusRules:[]};return {detailPath:"",listEndpointPath:"",listPath:"",fields:{},costPriority:[],statusRules:[]};}
+function renderOtaInterfacePlatformOptions(){const sel=document.getElementById("otaInterfacePlatform");if(!sel)return;const previous=sel.value;sel.innerHTML=state.otaPlatforms.map(p=>'<option value="'+escapeHtml(String(p.id))+'">'+escapeHtml(p.name)+'</option>').join("");if(state.otaPlatforms.some(p=>String(p.id)===previous))sel.value=previous;else{const preferred=state.otaPlatforms.find(p=>/携程|ctrip/i.test(p.name))||state.otaPlatforms[0];if(preferred)sel.value=preferred.id;} }
+async function loadOtaInterfaceRules(){if(state.role!=="admin")return;renderOtaInterfacePlatformOptions();const platform=otaInterfacePlatformKey();if(!platform)return;const el=id=>document.getElementById(id);try{const r=await fetch("/api/integrations/ota-config?platform="+encodeURIComponent(platform),{cache:"no-store"});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"读取失败");const c=d.config||otaInterfaceDefaults(platform);el("otaDetailPath").value=c.detailPath||"";el("otaListEndpointPath").value=c.listEndpointPath||"";el("otaListPath").value=c.listPath||"";el("otaFields").value=JSON.stringify(c.fields||{},null,2);el("otaCostPriority").value=JSON.stringify(c.costPriority||[],null,2);el("otaStatusRules").value=JSON.stringify(c.statusRules||[],null,2);el("otaConfigStatus").textContent="已读取【"+platform+"】独立配置";}catch(e){el("otaConfigStatus").textContent="读取失败："+e.message;}}
+async function saveOtaInterfaceRules(){if(state.role!=="admin")return;const el=id=>document.getElementById(id),platform=otaInterfacePlatformKey();if(!platform)return;try{const config={detailPath:el("otaDetailPath").value.trim(),listEndpointPath:el("otaListEndpointPath").value.trim(),listPath:el("otaListPath").value.trim(),fields:JSON.parse(el("otaFields").value||"{}"),costPriority:JSON.parse(el("otaCostPriority").value||"[]"),statusRules:JSON.parse(el("otaStatusRules").value||"[]")};const r=await fetch("/api/integrations/ota-config?platform="+encodeURIComponent(platform),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({config})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"保存失败");if(d.version)__pmsDbVersion=d.version;el("otaConfigStatus").textContent="保存成功；该平台规则已独立写入D1";showToast("平台接口规则已保存","success");}catch(e){el("otaConfigStatus").textContent="保存失败："+e.message;showToast("平台规则保存失败："+e.message,"error");}}
+function resetOtaInterfaceRules(){const platform=otaInterfacePlatformKey();if(!platform)return;const c=otaInterfaceDefaults(platform),el=id=>document.getElementById(id);el("otaDetailPath").value=c.detailPath;el("otaListEndpointPath").value=c.listEndpointPath;el("otaListPath").value=c.listPath;el("otaFields").value=JSON.stringify(c.fields,null,2);el("otaCostPriority").value=JSON.stringify(c.costPriority,null,2);el("otaStatusRules").value=JSON.stringify(c.statusRules,null,2);el("otaConfigStatus").textContent="默认值已填入，点击保存后生效";}
 async function loadTopbarShiftContext() {
   const badge = document.getElementById('topbarShiftBadge');
   if (!badge) return;
