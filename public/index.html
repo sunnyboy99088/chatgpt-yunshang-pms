@@ -6302,7 +6302,6 @@ function escapeHtml(value) {
 function renderSettingsPage() {
   const isAdmin = state.role === 'admin';
   const canManageCategories = state.role === 'admin';
-  const canCreateStaff = isAdmin;
   const container = document.getElementById('settingsPageContainer');
 
   container.innerHTML = `
