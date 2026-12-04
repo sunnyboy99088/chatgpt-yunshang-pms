@@ -3937,11 +3937,9 @@ async function submitCheckIn() {
         cashier:data.ledger.cashier, auditStatus:data.ledger.auditStatus, locked:data.ledger.locked
       });
     }
-    // 入住 API 已在服务端原子完成房态、财务流水、外设库存和审计记录写入。
-    // 入住数据会被重复同步，造成首次确认入住明显卡顿。只读取一次服务端最新状态即可。
-    await refreshPeripheralServerState();
-    // 入住 API 已写入 D1；重新读取服务端班次上下文，确保交班页立即按当前班次计算。
-    await loadTopbarShiftContext();
+    // 入住 API 已在单个 D1 原子事务中完成房态、财务、外设库存及审计写入。
+    // 前端已应用接口返回的数据，不再额外请求全量 bootstrap 和班次接口，避免入住后重复读取整库。
+    if (state.currentPage === 'handover') await refreshHandoverPageSnapshot(true);
     closeModal('checkInModal'); renderAll();
     showToast(`${roomId}房办理入住成功！服务端已记账，房费¥${Number(data.fee || 0).toFixed(2)}，押金¥${Number(data.deposit || 0).toFixed(2)}`, 'success');
   } catch (err) {
@@ -6866,9 +6864,7 @@ setInterval(async () => {
   } catch (e) { console.warn('轻量版本轮询失败',e); }
   finally { window.__pmsBootstrapPollBusy = false; }
 }, 4000);
-if (!window.__pmsHandoverPollTimer) window.__pmsHandoverPollTimer = setInterval(() => {
-  if (state.isLoggedIn && state.currentPage === 'handover' && !document.querySelector('.modal-backdrop.open')) refreshHandoverPageSnapshot();
-}, 2500);
+// 交班页不再独立高频轮询；统一由 syncVersion 变化触发刷新，入住成功时主动刷新。
   
 (function () {
   const el = document.getElementById('realtime-clock');
