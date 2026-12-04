@@ -7037,6 +7037,166 @@ restoreExistingAuthSession();
   });
 })();
 
+
+// OTA订单选择器：保持原控件宽度，选项文字裁切，悬浮详情跟随鼠标
+(function installOtaDropdownHoverDetails() {
+  const ids = ['ciOnlineOrderSelect', 'resOnlineOrderSelect', 'extOnlineOrderSelect'];
+  const css = document.createElement('style');
+  css.textContent = `
+    .pms-ota-dd-wrap{position:relative;width:100%;min-width:0}
+    .pms-ota-dd-wrap>select{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;opacity:0!important;pointer-events:none!important}
+    .pms-ota-dd-trigger{display:block;width:100%;height:40px;min-width:0;box-sizing:border-box;padding:0 34px 0 12px;border:1px solid #CBD5E1;border-radius:9px;background:#fff;color:#0F172A;text-align:left;font:inherit;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative}
+    .pms-ota-dd-trigger:after{content:"";position:absolute;right:12px;top:14px;width:8px;height:8px;border-right:1.7px solid #64748B;border-bottom:1.7px solid #64748B;transform:rotate(45deg)}
+    .pms-ota-dd-wrap.is-open .pms-ota-dd-trigger{border-color:#6366F1;box-shadow:0 0 0 3px rgba(99,102,241,.12)}
+    .pms-ota-dd-menu{position:fixed;z-index:10080;display:none;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;padding:4px;background:#fff;border:1px solid #CBD5E1;border-radius:9px;box-shadow:0 14px 32px rgba(15,23,42,.18)}
+    .pms-ota-dd-menu.is-open{display:block}
+    .pms-ota-dd-item{display:block;box-sizing:border-box;width:100%;height:36px;line-height:36px;padding:0 9px;border:0;border-radius:6px;background:#fff;color:#0F172A;text-align:left;font:inherit;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+    .pms-ota-dd-item:hover,.pms-ota-dd-item.is-selected{background:#EEF2FF;color:#3730A3}
+    .pms-ota-dd-item:disabled{color:#94A3B8;background:#F8FAFC;cursor:not-allowed}
+    .pms-ota-dd-tip{position:fixed;z-index:10090;display:none;box-sizing:border-box;width:min(300px,calc(100vw - 20px));padding:10px 12px;border:1px solid rgba(255,255,255,.14);border-radius:9px;background:#111827;color:#F9FAFB;box-shadow:0 12px 30px rgba(0,0,0,.25);font-size:12px;line-height:1.65;pointer-events:none}
+    .pms-ota-dd-tip.is-open{display:block}
+    .pms-ota-dd-tip strong{display:block;margin-bottom:5px;color:#fff;font-size:13px;overflow-wrap:anywhere}
+    .pms-ota-dd-tip-row{display:flex;justify-content:space-between;gap:10px}
+    .pms-ota-dd-tip-label{flex:none;color:#A5B4FC}
+    .pms-ota-dd-tip-value{text-align:right;overflow-wrap:anywhere;min-width:0}
+  `;
+  document.head.appendChild(css);
+
+  let opened = null;
+  let tip = null;
+  const getOrder = option => (state?.onlineOrders || []).find(o => String(o.orderNo) === String(option?.value));
+  const textValue = value => value == null || value === '' ? '—' : String(value);
+  function makeTip(order, option) {
+    const box = document.createElement('div');
+    box.className = 'pms-ota-dd-tip is-open';
+    const title = document.createElement('strong');
+    title.textContent = order?.guestName || option.textContent.trim() || '订单详情';
+    box.appendChild(title);
+    const booked = Math.max(1, Number(order?.bookedRooms) || 1);
+    const registered = Math.max(0, Number(order?.pmsCheckedInRooms ?? order?.redeemedRooms ?? 0));
+    const fields = [
+      ['订单号', order?.orderNo],
+      ['预订房型', order?.roomTypeHint || order?.roomType || order?.roomTypeName],
+      ['入离日期', order?.platformStayRange || order?.stayRange || order?.actualStayRange],
+      ['入住晚数', (Number(order?.days) || 1) + '晚'],
+      ['预订间数', booked + '间'],
+      ['PMS已办理', registered + '/' + booked + '间'],
+      ['平台状态', typeof getOtaPlatformStatusLabel === 'function' ? getOtaPlatformStatusLabel(order) : order?.platformStatus],
+      ['PMS状态', typeof getOtaPmsStatusLabel === 'function' ? getOtaPmsStatusLabel(order) : '—']
+    ];
+    fields.forEach(([label, value]) => {
+      const row = document.createElement('div'); row.className = 'pms-ota-dd-tip-row';
+      const l = document.createElement('span'); l.className = 'pms-ota-dd-tip-label'; l.textContent = label;
+      const v = document.createElement('span'); v.className = 'pms-ota-dd-tip-value'; v.textContent = textValue(value);
+      row.append(l, v); box.appendChild(row);
+    });
+    return box;
+  }
+  function placeTip(x, y) {
+    if (!tip) return;
+    const gap = 14, r = tip.getBoundingClientRect();
+    let left = x + gap, top = y + gap;
+    if (left + r.width > innerWidth - 8) left = x - r.width - gap;
+    if (top + r.height > innerHeight - 8) top = y - r.height - gap;
+    tip.style.left = Math.max(8, Math.min(left, innerWidth - r.width - 8)) + 'px';
+    tip.style.top = Math.max(8, Math.min(top, innerHeight - r.height - 8)) + 'px';
+  }
+  function hideTip() { if (tip) { tip.remove(); tip = null; } }
+  function showTip(option, event) {
+    hideTip();
+    const order = getOrder(option);
+    if (!order) return;
+    tip = makeTip(order, option);
+    document.body.appendChild(tip);
+    placeTip(event.clientX, event.clientY);
+  }
+  function close() {
+    hideTip();
+    if (!opened) return;
+    opened.wrap.classList.remove('is-open');
+    opened.menu.remove();
+    opened = null;
+  }
+  function sync(wrap, select) {
+    const selected = select.options[select.selectedIndex];
+    const trigger = wrap.querySelector('.pms-ota-dd-trigger');
+    trigger.textContent = selected?.textContent?.trim() || '请选择订单';
+    trigger.title = trigger.textContent;
+    trigger.disabled = select.disabled || select.options.length === 0;
+  }
+  function openMenu(wrap, select) {
+    close();
+    const rect = wrap.getBoundingClientRect();
+    const menu = document.createElement('div');
+    menu.className = 'pms-ota-dd-menu is-open';
+    // 展开列表宽度严格跟随原下拉框，不改变控件宽度，也不允许选项撑宽。
+    menu.style.width = rect.width + 'px';
+    const maxHeight = Math.min(280, Math.floor(innerHeight * .55));
+    const below = innerHeight - rect.bottom - 8;
+    const above = rect.top - 8;
+    const showAbove = below < Math.min(180, maxHeight) && above > below;
+    menu.style.maxHeight = Math.max(90, Math.min(maxHeight, showAbove ? above : below)) + 'px';
+    menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - rect.width - 8)) + 'px';
+    menu.style.top = (showAbove ? Math.max(8, rect.top - Math.min(maxHeight, above)) : rect.bottom + 4) + 'px';
+
+    Array.from(select.options).forEach((option, index) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'pms-ota-dd-item' + (index === select.selectedIndex ? ' is-selected' : '');
+      item.textContent = option.textContent.trim();
+      item.title = item.textContent;
+      item.disabled = option.disabled;
+      item.addEventListener('pointerenter', event => showTip(option, event));
+      item.addEventListener('pointermove', event => { if (tip) placeTip(event.clientX, event.clientY); else showTip(option, event); });
+      item.addEventListener('pointerleave', hideTip);
+      item.addEventListener('click', () => {
+        if (option.disabled) return;
+        select.selectedIndex = index;
+        select.dispatchEvent(new Event('change', {bubbles:true}));
+        sync(wrap, select);
+        close();
+      });
+      menu.appendChild(item);
+    });
+    document.body.appendChild(menu);
+    wrap.classList.add('is-open');
+    opened = {wrap, menu};
+  }
+  function enhance(select) {
+    if (select.dataset.otaHoverEnhanced === '1') return;
+    select.dataset.otaHoverEnhanced = '1';
+    const wrap = document.createElement('div');
+    wrap.className = 'pms-ota-dd-wrap';
+    select.parentNode.insertBefore(wrap, select);
+    wrap.appendChild(select);
+    const trigger = document.createElement('button');
+    trigger.type = 'button'; trigger.className = 'pms-ota-dd-trigger';
+    wrap.appendChild(trigger);
+    trigger.addEventListener('click', () => {
+      if (opened?.wrap === wrap) close();
+      else openMenu(wrap, select);
+    });
+    select.addEventListener('change', () => sync(wrap, select));
+    new MutationObserver(() => sync(wrap, select)).observe(select, {childList:true,subtree:true,characterData:true,attributes:true});
+    sync(wrap, select);
+  }
+  function scan(root) {
+    if (root?.nodeType === 1 && ids.includes(root.id) && root.tagName === 'SELECT') enhance(root);
+    root?.querySelectorAll?.('select#ciOnlineOrderSelect,select#resOnlineOrderSelect,select#extOnlineOrderSelect').forEach(enhance);
+  }
+  function start() {
+    scan(document);
+    new MutationObserver(records => records.forEach(record => record.addedNodes.forEach(scan))).observe(document.body,{childList:true,subtree:true});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',start,{once:true}); else start();
+  document.addEventListener('pointerdown', event => {
+    if (opened && !opened.wrap.contains(event.target) && !opened.menu.contains(event.target)) close();
+  });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+  window.addEventListener('resize',close);
+  window.addEventListener('scroll',close,true);
+})();
+
 </script>
 </body>
 </html>
