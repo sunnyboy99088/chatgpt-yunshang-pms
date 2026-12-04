@@ -122,7 +122,7 @@ export async function onRequestPost(context) {
   };
   const ledger = {
     id: ledgerId, date: shift.business_date, time: now.time, shift: shift.shift_name,
-    roomId, guestName, idCard, payMode: mode, channel, bizType: "checkin",
+    roomId, guestName, idCard, payMode: mode, channel, otaPlatform: order?.platform || "", otaOrderNo: order?.order_no || "", otaRoomUnitId: orderRoomUnit?.id || "", bizType: "checkin",
     desc: (stayType === "hour" ? `钟点房 ${hours}小时 (${checkoutTime.slice(11)})` : `全日房 ${finalDays}天`) + (prepaidFee || prepaidDeposit ? `（预订转入住·已抵扣预收房费¥${prepaidFee}/押金¥${prepaidDeposit}）` : ""),
     stdFee: money(Math.max(0, stdFee - prepaidFee)), fee: amountDue, deposit: depositDue, cashier: user.displayName,
     auditStatus: mode === "online" ? "auto_exempt" : "pending", locked: false
