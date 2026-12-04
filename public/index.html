@@ -3389,8 +3389,8 @@ function applyReservationPrepaidToCheckIn(room) {
     document.getElementById('ciDays').value = Math.max(1, parseInt(s.days, 10) || 1);
     document.getElementById('ciStayType').value = 'day';
 
-    // 常规目标押金 200 元，扣除预订时已预收的押金，算出到店还需补收的押金
-    const targetDeposit = 200;
+    // 常规目标押金 100 元，扣除预订时已预收的押金，算出到店还需补收的押金
+    const targetDeposit = 100;
     const dueDeposit = Math.max(0, targetDeposit - prepaidDep);
     document.getElementById('ciDeposit').value = dueDeposit;
 
@@ -3403,7 +3403,7 @@ function applyReservationPrepaidToCheckIn(room) {
       resBanner.style.display = 'none';
       resBanner.innerHTML = '';
     }
-    document.getElementById('ciDeposit').value = 200;
+    document.getElementById('ciDeposit').value = 100;
     if (room) {
       document.getElementById('ciGuestName').value = '';
       document.getElementById('ciGuestIdCard').value = '';
@@ -3446,7 +3446,7 @@ function openCheckInModal(roomId, mode = 'offline', presetOrderNo = '') {
 
   document.getElementById('ciDays').value = 1;
   document.getElementById('ciStayType').value = 'day';
-  document.getElementById('ciDeposit').value = 200;
+  document.getElementById('ciDeposit').value = 100;
   document.getElementById('ciDuplicateWarn').style.display = 'none';
   document.getElementById('ciSubmitBtn').disabled = false;
 
