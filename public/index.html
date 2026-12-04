@@ -3514,7 +3514,7 @@ function switchReserveMode(mode) {
 function onResOnlinePlatformChange() {
   const plat = document.getElementById('resOnlinePlatform')?.value || '';
   const currentRoomId = document.getElementById('resRoomId')?.value || '';
-  const orders = state.onlineOrders.filter(o => o.platform === plat && Number(o.status || 0) === 0 && !o.used && (!o.reservedRoom || o.reservedRoom === currentRoomId));
+  const orders = state.onlineOrders.filter(o => o.platform === plat && canPmsRedeemOtaOrder(o) && (!o.reservedRoom || o.reservedRoom === currentRoomId));
   const sel = document.getElementById('resOnlineOrderSelect');
   const btn = document.getElementById('resSubmitBtn');
 
