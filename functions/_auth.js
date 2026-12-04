@@ -77,7 +77,6 @@ export function getCookieValue(request, name) {
 export async function getAuthenticatedUser(context) {
   const db = context.env.DB;
   if (!db) return null;
-  await ensureSeedUsers(db, context.env);
   const token = getCookieValue(context.request, "pms_session");
   if (!token) return null;
 
