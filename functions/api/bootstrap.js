@@ -236,7 +236,6 @@ export async function onRequestGet(context) {
         status: o.status ?? 4,
         platformStatus: o.platform_status || "unknown",
         platformStatusRaw: o.platform_status_raw || "",
-        platformRawJson: o.platform_raw_json || "{}",
         guestName: o.guest_name,
         idCard: o.id_card,
         phone: o.phone,
