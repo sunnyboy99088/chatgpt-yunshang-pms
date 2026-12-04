@@ -6522,6 +6522,9 @@ function renderSettingsPage() {
     </div>
   `;
   loadAndRenderDbUsers();
+  // 设置页每次渲染后自动填充平台名称，并读取当前选中平台的接口规则。
+  renderOtaInterfacePlatformOptions();
+  loadOtaInterfaceRules();
 }
 
 function selectOtaInterfacePlatform(id){const sel=document.getElementById("otaInterfacePlatform");if(!sel)return;sel.value=String(id);loadOtaInterfaceRules();document.getElementById("otaDetailPath")?.scrollIntoView({behavior:"smooth",block:"center"});}
