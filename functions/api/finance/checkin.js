@@ -58,7 +58,7 @@ export async function onRequestPost(context) {
   let reservedStay = null;
   if (isReserved) { try { reservedStay = JSON.parse(room.stay_json); } catch { return fail("预订房间数据异常，请先核对预订信息", 409); } }
 
-  let fee = 0, stdFee = 0, finalDays = days, finalHours = 0, order = null;
+  let fee = 0, stdFee = 0, finalDays = days, finalHours = 0, order = null, orderRoomUnit = null;
   if (mode === "offline") {
     const channelRow = await db.prepare("SELECT name FROM payment_channels WHERE name=?1 AND channel_type='offline' AND enabled=1").bind(channel).first();
     if (!channelRow) return fail("收款渠道不存在或已停用", 409);
@@ -80,6 +80,8 @@ export async function onRequestPost(context) {
     if (Math.max(0,Number(order.redeemed_rooms)||0) >= Math.max(1,Number(order.booked_rooms)||1)) return fail("该订单预订房间已全部在PMS登记入住",409);
     if (String(order.reserved_room || "") && String(order.reserved_room) !== roomId) return fail("该线上订单已预订到其他房间，不能在当前房间办理入住", 409);
     if (String(order.platform) !== channel) return fail("订单平台与收款渠道不一致", 409);
+    orderRoomUnit = await db.prepare("SELECT id,slot_no FROM online_order_rooms WHERE order_no=?1 AND checkin_status='pending' ORDER BY slot_no LIMIT 1").bind(orderNo).first();
+    if (!orderRoomUnit) return fail("该OTA订单没有待办理的房间单元，请刷新订单状态",409);
     finalDays = Math.max(1, Math.min(30, Number(order.days) || 1));
     fee = money(order.bottom_price);
     stdFee = money(Number(room.default_day_price) * finalDays);
@@ -113,7 +115,7 @@ export async function onRequestPost(context) {
   }
   const stay = {
     guestName, idCard, phone, payMode: mode, channel,
-    orderNo: order?.order_no || "", stayType, days: finalDays, hours: finalHours,
+    orderNo: order?.order_no || "", orderRoomId: orderRoomUnit?.id || "", orderSlotNo: orderRoomUnit?.slot_no || 0, stayType, days: finalDays, hours: finalHours,
     origDailyPaid: finalDays > 0 ? money(grossFee / finalDays) : grossFee,
     fee: grossFee, deposit: totalDeposit, checkinTime: createdAt, checkoutTime,
     peripherals: rentedPeripherals
