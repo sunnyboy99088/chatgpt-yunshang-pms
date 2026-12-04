@@ -2441,7 +2441,7 @@ function syncRoleUi() {
   if (disp) {
     disp.textContent = state.currentUserLabel ? state.currentUserLabel.replace(/^[^：:]+[：:]\\s*/, '') : '未登录';
   }
-  const pageAccess = { settings: ['admin','director'], pricing: ['admin'], roomManage: ['admin','director'], audit: ['admin','director'], stats: ['admin','director','cashier'] };
+  const pageAccess = { settings: ['admin'], pricing: ['admin'], roomManage: ['admin','director'], audit: ['admin','director'], stats: ['admin','director','cashier'] };
   document.querySelectorAll('.nav-item[data-page], .m-nav-btn[data-page]').forEach(el => {
     const page = el.dataset.page;
     el.style.display = !pageAccess[page] || pageAccess[page].includes(state.role) ? '' : 'none';
@@ -2967,7 +2967,7 @@ function getChannelBadgeClass(ch) {
 }
 
 function switchPage(page) {
-  const allowed = { settings:['admin','director'], pricing:['admin'], roomManage:['admin','director'], audit:['admin','director'], stats:['admin','director','cashier'] };
+  const allowed = { settings:['admin'], pricing:['admin'], roomManage:['admin','director'], audit:['admin','director'], stats:['admin','director','cashier'] };
   if (allowed[page] && !allowed[page].includes(state.role)) { showToast('当前角色无权访问此页面', 'error'); return; }
   hidePeriZoom();
   state.currentPage = page;
@@ -6300,6 +6300,7 @@ function escapeHtml(value) {
 }
 
 function renderSettingsPage() {
+  if (state.role !== 'admin') { showToast('仅超级管理员可访问系统设置', 'error'); switchPage('rooms'); return; }
   const isAdmin = state.role === 'admin';
   const canManageCategories = state.role === 'admin';
   const container = document.getElementById('settingsPageContainer');
