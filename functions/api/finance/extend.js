@@ -33,7 +33,8 @@ export async function onRequestPost(context){
  }else{
    const orderNo=String(body?.orderNo||"").trim();if(!orderNo)return fail("线上续住必须选择平台订单");
    order=await db.prepare("SELECT * FROM online_orders WHERE order_no=?1").bind(orderNo).first();
-   if(!order||Number(order.used)!==0||Number(order.status)!==0||String(order.reserved_room||""))return fail("线上续住订单不存在、已取消、已核销或已被预订",409);
+   const platformStatus=String(order?.platform_status||({0:"accepted",1:"cancelled",2:"checked_in",3:"new",4:"unknown"})[Number(order?.status)]||"unknown");
+   if(!order||!["accepted","checked_in"].includes(platformStatus)||Number(order.redeemed_rooms||0)>=Number(order.booked_rooms||1)||String(order.reserved_room||""))return fail("线上续住订单无效、已取消/退款、房间已全部登记或已被预订",409);
    channel=String(body?.platform||"").trim();if(channel!==String(order.platform))return fail("订单平台与所选平台不一致",409);
    if(days!==Math.max(1,Math.min(30,Number(order.days)||1)))return fail("续住天数与平台订单不一致",409);
    fee=money(Number(order.bottom_price));stdFee=money(Number(room.default_day_price)*days);
@@ -45,9 +46,9 @@ export async function onRequestPost(context){
  const ledger={id:ledgerId,date:shift.business_date,time:now.time,shift:shift.shift_name,roomId,guestName:String(stay.guestName||""),idCard:String(stay.idCard||""),payMode:mode,channel,bizType:"extend",desc:`${mode==="online"?"线上":"线下"}续住 ${days}天${order?` (${order.order_no})`:""} (至${newCheckout.slice(0,10)})`,stdFee,fee,deposit:0,cashier:user.displayName,auditStatus:mode==="online"?"auto_exempt":"pending",locked:false};
  const result={roomId,ledgerId,days,fee,newCheckout,stay:updatedStay,ledger,orderNo:order?.order_no||""};
  const roomMarker=`extend:${key}`;
- const orderRoom=`${roomId}(续住)`;
+ const orderRoom=roomId;
  const roomClaimSql=order
-   ? "UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4 AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?5 AND used=0 AND status=0 AND reserved_room='')"
+   ? "UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4 AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=?5 AND platform_status IN ('accepted','checked_in') AND redeemed_rooms<booked_rooms AND reserved_room='' AND EXISTS(SELECT 1 FROM online_order_rooms WHERE order_no=?5 AND checkin_status='pending'))"
    : "UPDATE rooms SET stay_json=?1,updated_at=?2 WHERE room_no=?3 AND status='occupied' AND stay_json=?4";
  const roomClaim=db.prepare(roomClaimSql);
  const statements=[
@@ -56,13 +57,27 @@ export async function onRequestPost(context){
      : roomClaim.bind(JSON.stringify(updatedStay),roomMarker,roomId,room.stay_json)
  ];
  if(order){
-   statements.push(db.prepare(`UPDATE online_orders SET used=1,used_room=?1 WHERE order_no=?2 AND used=0 AND status=0 AND reserved_room='' AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?3 AND status='occupied' AND stay_json=?4 AND updated_at=?5)`)
-     .bind(orderRoom,order.order_no,roomId,JSON.stringify(updatedStay),roomMarker));
+   statements.push(
+     db.prepare(`UPDATE online_order_rooms SET checkin_status='checked_in',room_no=?1,checkin_time=?2,checkin_operation_id=?3,updated_at=?2
+       WHERE id=(SELECT id FROM online_order_rooms WHERE order_no=?4 AND checkin_status='pending' ORDER BY slot_no LIMIT 1)
+         AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?5 AND status='occupied' AND stay_json=?6 AND updated_at=?7)`)
+       .bind(roomId,createdAt,key,order.order_no,roomId,JSON.stringify(updatedStay),roomMarker),
+     db.prepare(`INSERT INTO online_order_room_history(id,order_no,order_room_id,event_type,old_room_no,new_room_no,event_time,operator_id,operator_name,operation_id,note)
+       SELECT ?1,?2,id,'checkin',room_no,room_no,?3,?4,?5,?6,'线上订单续住关联当前在住房间；不重复创建房间入住'
+       FROM online_order_rooms WHERE order_no=?2 AND checkin_operation_id=?6`)
+       .bind(`ota-room-extend:${key}`,order.order_no,createdAt,user.id,user.displayName,key),
+     db.prepare(`UPDATE online_orders SET
+       redeemed_rooms=(SELECT COUNT(*) FROM online_order_rooms WHERE order_no=?1 AND checkin_status IN ('checked_in','checked_out')),
+       used=CASE WHEN (SELECT COUNT(*) FROM online_order_rooms WHERE order_no=?1 AND checkin_status IN ('checked_in','checked_out'))>=booked_rooms THEN 1 ELSE 0 END,
+       used_room=CASE WHEN trim(used_room)='' THEN ?2 ELSE used_room||'/'||?2 END,updated_at=?3
+       WHERE order_no=?1 AND EXISTS(SELECT 1 FROM online_order_rooms WHERE order_no=?1 AND checkin_operation_id=?4)`)
+       .bind(order.order_no,orderRoom,createdAt,key)
+   );
  }
  const orderGate=order
-   ? " AND EXISTS(SELECT 1 FROM online_orders WHERE order_no=? AND used=1 AND used_room=?)"
+   ? " AND EXISTS(SELECT 1 FROM online_order_rooms WHERE order_no=? AND checkin_operation_id=? AND room_no=?)"
    : "";
- const gateParams=order?[order.order_no,orderRoom]:[];
+ const gateParams=order?[order.order_no,key,orderRoom]:[];
  const roomGateSql="EXISTS(SELECT 1 FROM rooms WHERE room_no=? AND status='occupied' AND stay_json=? AND updated_at=?)";
  const gateValues=[roomId,JSON.stringify(updatedStay),roomMarker];
  statements.push(
