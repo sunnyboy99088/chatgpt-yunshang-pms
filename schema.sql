@@ -324,6 +324,11 @@ CREATE TABLE system_config (
   updated_at TEXT NOT NULL
 );
 
+// OTA 接口默认配置：全新数据库初始化时即写入；后续管理员自定义配置不会被覆盖。
+INSERT OR IGNORE INTO system_config(cfg_key,cfg_value,updated_at) VALUES
+('ota_interface_rules_ctrip', '{"requestMethod":"POST","listRequestMethod":"POST","detailRequestMethod":"POST","detailPath":"/restapi/soa2/27204/getOrderDetail","listEndpointPath":"","listPath":"orderList","listRequestTemplate":{},"detailRequestTemplate":{},"fields":{"orderId":["orderId","orderID","detail.orderID","detail.orderId"],"formID":["formID","formId"],"hotel":["hotel","hotelID","hotelId"],"guestName":["clientName","guestName"],"roomName":["roomName"],"arrival":["arrival"],"departure":["departure"],"nights":["liveDays","nights"],"quantity":["quantity"],"statusType":["orderStatusType"],"statusDesc":["orderStatusDesc"]},"costPriority":["totalCost","orderRateInfo.costRateInfo.finalTotal","orderRoomPrices.costPrice*quantity","preTaxCost"],"statusRules":[{"type":"CheckIn","descriptions":["已入住","已过离店日期"],"result":"checked_in"},{"type":"Receipt","descriptions":["已过离店日期"],"result":"checked_in"},{"type":"Canceled","descriptions":["已取消"],"result":"cancelled"},{"type":"","descriptions":["已确认","待入住","已接单"],"result":"accepted"}]}', strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+('ota_interface_rules_meituan', '{"requestMethod":"POST","listRequestMethod":"POST","detailRequestMethod":"POST","detailPath":"","listEndpointPath":"","listPath":"","listRequestTemplate":{},"detailRequestTemplate":{},"fields":{"orderId":["orderId","orderNo"],"guestName":["contacts.0.name"],"roomName":["roomName"],"arrival":["checkInDateString"],"departure":["checkOutDateString"],"quantity":["roomCount"],"statusType":["status","checkInStatus"]},"costPriority":["realFloorPrice"],"statusRules":[]}', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+
 CREATE TABLE user_sessions (
   token TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
