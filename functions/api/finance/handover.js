@@ -21,7 +21,7 @@ async function getShiftSummary(db, shift) {
     db.prepare("SELECT name FROM payment_channels WHERE channel_type='offline' ORDER BY sort_order,name").all(),
     db.prepare("SELECT COALESCE(SUM(CASE WHEN json_valid(stay_json) THEN CAST(json_extract(stay_json,'$.deposit') AS REAL) ELSE 0 END),0) AS total FROM rooms WHERE status IN ('occupied','reserved') AND stay_json IS NOT NULL").first(),
     db.prepare("SELECT event_id,rental_id,event_kind,amount,deposit,channel,biz_date,shift_name,created_at,handover_id,guest_name,machine_no,peri_name,qty,operator FROM cafe_rental_finance_events WHERE biz_date=?1 AND shift_name=?2 AND handover_id='' ORDER BY created_at,event_id").bind(shift.business_date, shift.shift_name).all(),
-    db.prepare(`SELECT cr.id,cr.rent_fee,cr.deposit,cr.channel FROM cafe_rentals cr
+    db.prepare(`SELECT cr.id,cr.guest_name,cr.machine_no,cr.peri_name,cr.qty,cr.operator,cr.rent_time,cr.rent_fee,cr.deposit,cr.channel FROM cafe_rentals cr
       WHERE cr.rent_time>=?1 AND cr.rent_time<?2
       AND NOT EXISTS(SELECT 1 FROM cafe_rental_finance_events e WHERE e.rental_id=cr.id AND e.event_kind IN ('rental_posted','legacy_rental_posted'))`).bind(from,to).all()
   ]);
@@ -47,7 +47,7 @@ async function getShiftSummary(db, shift) {
     ledgers, cafeEvents, pmsByChannel, offlineNet, onlineTotal, depositNet, depositHeldBalance,
     cafeRentTotal: money(cafeEvents.reduce((s,x)=>s+Number(x.amount||0),0)+legacyCafeRentals.reduce((s,x)=>s+Number(x.rent_fee||0),0)),
     cafeDepositNet, cafeEventIds: cafeEvents.map(x=>String(x.event_id)),
-    legacyCafeRentals: legacyCafeRentals.map(x=>({id:String(x.id),rentFee:Number(x.rent_fee||0),deposit:Number(x.deposit||0),channel:String(x.channel||"未指定")}))
+    legacyCafeRentals: legacyCafeRentals.map(x =>({id:String(x.id),guestName:String(x.guest_name||""),machineNo:String(x.machine_no||""),periName:String(x.peri_name||""),qty:Number(x.qty||0),operator:String(x.operator||""),rentTime:String(x.rent_time||""),rentFee:Number(x.rent_fee||0),deposit:Number(x.deposit||0),channel:String(x.channel||"未指定")}))
   };
 }
 export async function onRequestGet(context) {
@@ -61,7 +61,7 @@ export async function onRequestGet(context) {
     const rows = [
       ...summary.ledgers.map(x => ({id:String(x.id),date:String(x.biz_date||""),time:String(x.biz_time||"").includes(" ")?String(x.biz_time).slice(11,19):String(x.biz_time||"").slice(0,8),shift:String(x.shift||""),roomId:String(x.room_id||""),guestName:String(x.guest_name||""),idCard:String(x.id_card||""),payMode:String(x.pay_mode||"offline"),channel:String(x.channel||""),bizType:String(x.biz_type||""),desc:String(x.description||""),fee:Number(x.fee||0),deposit:Number(x.deposit||0),cashier:String(x.cashier||""),locked:Boolean(x.locked),isCafeRental:false})),
       ...summary.cafeEvents.map(x => ({id:String(x.event_id),date:String(x.biz_date||""),time:String(x.created_at||"").slice(11,19),shift:String(x.shift_name||""),roomId:"",machineNo:String(x.machine_no||""),guestName:String(x.guest_name||""),idCard:"",payMode:"offline",channel:String(x.channel||"未指定"),bizType:"cafe_rental",desc:x.event_kind==="deposit_refunded"?"网吧外设押金退还":"网吧外设租借 · "+(x.peri_name||"外设")+" ×"+Number(x.qty||1),fee:Number(x.amount||0),deposit:Number(x.deposit||0),cashier:String(x.operator||""),locked:false,isCafeRental:true})),
-      ...summary.legacyCafeRentals.map(x => ({id:"legacy-active:"+x.id,date:shift.business_date,time:"",shift:shift.shift_name,roomId:"",machineNo:"",guestName:"",idCard:"",payMode:"offline",channel:x.channel,bizType:"cafe_rental",desc:"网吧外设租借",fee:x.rentFee,deposit:x.deposit,cashier:"",locked:false,isCafeRental:true}))
+      ...summary.legacyCafeRentals.map(x => ({id:"legacy-active:"+x.id,date:shift.business_date,time:String(x.rentTime||"").slice(11,19),shift:shift.shift_name,roomId:"",machineNo:x.machineNo||"",guestName:x.guestName||"",idCard:"",payMode:"offline",channel:x.channel,bizType:"cafe_rental",desc:"网吧外设租借 · "+(x.periName||"外设")+" ×"+Number(x.qty||1),fee:x.rentFee,deposit:x.deposit,cashier:x.operator||"",locked:false,isCafeRental:true}))
     ].sort((a,b)=>String(a.date+" "+a.time).localeCompare(String(b.date+" "+b.time)));
     const versionRow=await db.prepare("SELECT cfg_value FROM system_config WHERE cfg_key='syncVersion'").first();
     let version=String(versionRow?.cfg_value||"");try{version=JSON.parse(version);}catch{}
