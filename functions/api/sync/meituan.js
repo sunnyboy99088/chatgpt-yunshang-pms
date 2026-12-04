@@ -83,6 +83,12 @@ function mapRawStatusToCode(rawStatus, rawLabel, rawCheckInStatus, rawAppointmen
   const checkInStatus = String(rawCheckInStatus ?? "").trim();
   const appointmentStatus = String(rawAppointmentStatus ?? "").trim();
 
+  const configured = String(raw?._configuredStatus || "").trim().toLowerCase();
+  if (configured === "cancelled") return 1;
+  if (configured === "checked_in") return 2;
+  if (configured === "accepted") return 0;
+  if (configured === "new") return 3;
+
   // online_orders.status：0=已接单待入住；1=已取消；2=已入住/已消费；
   // 3=新订单未接单；4=接口状态未知（保守禁止核销）。
   if (
