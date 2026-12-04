@@ -5861,7 +5861,7 @@ function renderHandoverPage(allowRefresh = true) {
     <tr><td><strong>${l.isCafeRental ? `${l.machineNo||''}机` : `${l.roomId}房`}</strong></td>
       <td>${l.guestName || '—'}</td><td>${l.idCard || '—'}</td>
       <td><span class="badge ${getChannelBadgeClass(l.channel)}">${l.payMode === 'offline' ? '线下·' + l.channel : '线上·' + l.channel}</span></td>
-      <td>${l.desc}</td><td><strong style="color:${l.fee < 0 ? '#DC2626' : '#0F172A'}">${l.fee < 0 ? '-¥' + Math.abs(l.fee).toFixed(2) : '¥' + Number(l.fee||0).toFixed(2)}</strong></td>
+      <td>${l.desc}${l.otaOrderNo ? `<div style="font-size:11px;color:#64748B;margin-top:3px;">${l.otaPlatform || l.channel}订单：${l.otaOrderNo}</div>` : ''}</td><td><strong style="color:${l.fee < 0 ? '#DC2626' : '#0F172A'}">${l.fee < 0 ? '-¥' + Math.abs(l.fee).toFixed(2) : '¥' + Number(l.fee||0).toFixed(2)}</strong></td>
       <td>¥${Number(l.deposit||0).toFixed(2)}</td><td>${formatFullDateTimeStr(l.date + ' ' + l.time)}</td>
       <td>${l.isCafeRental ? '—' : getLedgerExpectedCheckout(l)}</td><td>${l.cashier || '—'}</td>
       <td>${!l.isCafeRental && state.role === 'admin' && ['checkin','extend','swap_up','swap_down'].includes(l.bizType) && state.rooms.some(r => r.id === l.roomId && r.status === 'occupied') ? `<button class="btn-secondary btn-sm" onclick="showActualCheckoutCorrection('${String(l.id).replace(/'/g, '')}')">修正退房时间</button>` : '—'}</td></tr>
