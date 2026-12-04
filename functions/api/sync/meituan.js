@@ -160,10 +160,7 @@ function normalizeToOnlineOrder(raw, nowStr) {
     bottomPrice = Math.round(fen) / 100;
   }
 
-  const statusCode =
-    raw?.status !== undefined && raw?.status !== null && raw?.status !== ""
-      ? mapRawStatusToCode(raw.status, raw.orderDisplayLabel, raw.checkInStatus, raw.appointmentStatus)
-      : 4;
+  const statusCode = mapRawStatusToCode(raw?.status, raw?.orderDisplayLabel, raw?.checkInStatus, raw?.appointmentStatus);
   const rawStatusText=[raw?.status,raw?.appointmentStatus,raw?.checkInStatus,raw?.orderDisplayLabel].map(v=>v==null?"":String(v)).join(" ").toUpperCase();
   const platformStatus = /REFUND|退款/.test(rawStatusText) ? "refunded"
     : (statusCode===1 ? "cancelled" : ({0:"accepted",2:"checked_in",3:"new",4:"unknown"})[statusCode] || "unknown");
