@@ -36,20 +36,8 @@ export async function onRequestGet(context) {
   const db = context.env.DB;
   try {
     const roomsRes = await db.prepare("SELECT * FROM rooms ORDER BY room_no ASC").all();
-    const initializedRow = await db.prepare(`
-      SELECT
-        (SELECT COUNT(*) FROM system_config) +
-        (SELECT COUNT(*) FROM rooms) +
-        (SELECT COUNT(*) FROM online_orders) +
-        (SELECT COUNT(*) FROM peripherals) +
-        (SELECT COUNT(*) FROM ledger_records) +
-        (SELECT COUNT(*) FROM cafe_rentals) +
-        (SELECT COUNT(*) FROM peripheral_incidents) AS total
-    `).first();
-    if (!initializedRow || Number(initializedRow.total) === 0) {
-      return jsonResp({ ok: true, initialized: false, state: null });
-    }
-
+    // 数据库是否初始化由 schema/migrations 管理，不应依赖业务表是否有数据。
+    // 开发测试阶段允许所有业务表为空；空库仍是有效的已初始化数据库。
     const [
       cfgRes,
       chRes,
