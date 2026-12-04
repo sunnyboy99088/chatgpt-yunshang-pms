@@ -6046,6 +6046,7 @@ function renderStatsPage() {
               <th>房号</th>
               <th>客人</th>
               <th>渠道</th>
+              <th>OTA订单号</th>
               <th>明细</th>
               <th>金额</th>
               <th>押金</th>
@@ -6064,6 +6065,7 @@ function renderStatsPage() {
                   <td><strong>${l.isCafeRental ? `${l.machineNo}机` : `${l.roomId}房`}</strong></td>
                   <td>${l.guestName}</td>
                   <td><span class="badge ${getChannelBadgeClass(l.channel)}">${l.payMode === 'offline' ? '线下·' + l.channel : '线上·' + l.channel}</span></td>
+                  <td>${l.otaOrderNo ? '<strong>' + (l.otaPlatform || l.channel) + '</strong><div style="font-size:11px;color:#64748B;">' + l.otaOrderNo + '</div>' : '—'}</td>
                   <td>${l.desc}</td>
                   <td><strong style="color:${l.fee < 0 ? '#DC2626' : '#0F172A'}">${l.fee < 0 ? '-¥' + Math.abs(l.fee).toFixed(2) : '¥' + Number(l.fee||0).toFixed(2)}</strong></td>
                   <td>¥${Number(l.deposit || 0).toFixed(2)}</td>
@@ -6071,7 +6073,7 @@ function renderStatsPage() {
                   <td>${l.cashier || '—'}</td>
                 </tr>
               `;
-            }).join('') || '<tr><td colspan="10" style="text-align:center;color:#94A3B8;padding:18px;">暂无流水记录</td></tr>'}
+            }).join('') || '<tr><td colspan="11" style="text-align:center;color:#94A3B8;padding:18px;">暂无流水记录</td></tr>'}
           </tbody>
         </table>
       </div>
