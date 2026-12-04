@@ -32,7 +32,12 @@ CREATE TABLE cafe_rental_finance_events (
   biz_date TEXT NOT NULL,
   shift_name TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  handover_id TEXT NOT NULL DEFAULT ''
+  handover_id TEXT NOT NULL DEFAULT '',
+  guest_name TEXT NOT NULL DEFAULT '',
+  machine_no TEXT NOT NULL DEFAULT '',
+  peri_name TEXT NOT NULL DEFAULT '',
+  qty INTEGER NOT NULL DEFAULT 0,
+  operator TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_cafe_rental_finance_shift ON cafe_rental_finance_events(biz_date,shift_name,handover_id);
 \nCREATE TABLE finance_audit_events (
