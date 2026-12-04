@@ -44,7 +44,8 @@ function normalize(raw, now) {
   if (!orderNo) return null;
   const orderType = String(raw?.orderType ?? raw?.orderTypeCode ?? "").trim().toUpperCase();
   const statusText = `${raw?.orderStatusType ?? ""} ${raw?.orderStatusDesc ?? ""} ${raw?.orderTypeDesc ?? ""}`;
-  const canceled = orderType === "C" || /cancel|取消|作废|refund|退款/i.test(statusText);
+  const refunded = /refund|退款/i.test(statusText);
+  const canceled = !refunded && (orderType === "C" || /cancel|取消|作废/i.test(statusText));
   const checkedIn = /check.?in|入住|已到店|已入住/i.test(statusText);
   // 携程枚举尚未取得足够样本；只识别明确文本，其他值保留为unknown，避免猜测。 
   const accepted = /accept|确认|已接单|待入住/i.test(statusText);
@@ -68,8 +69,8 @@ function normalize(raw, now) {
     (dailyCost > 0 ? dailyCost : 0)
   );
   return {
-    order_no: orderNo, platform: "携程", status: canceled ? 1 : (checkedIn ? 2 : (accepted ? 0 : 4)),
-    platform_status: canceled ? "cancelled" : (checkedIn ? "checked_in" : (accepted ? "accepted" : "unknown")),
+    order_no: orderNo, platform: "携程", status: (canceled || refunded) ? 1 : (checkedIn ? 2 : (accepted ? 0 : 4)),
+    platform_status: refunded ? "refunded" : (canceled ? "cancelled" : (checkedIn ? "checked_in" : (accepted ? "accepted" : "unknown"))),
     platform_status_raw: [raw?.orderType,raw?.orderTypeDesc,raw?.orderStatusType,raw?.orderStatusDesc].map(v=>v==null?"":String(v)).join("|"),
     platform_raw_json: JSON.stringify(raw),
     guest_name: String(raw?.clientName ?? raw?.guestName ?? raw?.guest_name ?? "").trim(),
@@ -107,8 +108,8 @@ export async function onRequestPost({ request, env }) {
       platform_stay_range,actual_stay_range,created_at,updated_at,platform_status,platform_status_raw,platform_raw_json
     ) VALUES(?1,'携程',?2,?3,'','',?4,?5,?6,0,'','',?7,0,0,?8,'',?9,?9,?10,?11,?12)
     ON CONFLICT(order_no) DO UPDATE SET
-      status=CASE WHEN online_orders.platform_status='cancelled' THEN 1 WHEN excluded.platform_status='unknown' THEN online_orders.status WHEN excluded.platform_status='checked_in' THEN 2 ELSE excluded.status END,
-      platform_status=CASE WHEN online_orders.platform_status='cancelled' THEN 'cancelled' WHEN excluded.platform_status='unknown' THEN online_orders.platform_status ELSE excluded.platform_status END,
+      status=CASE WHEN online_orders.platform_status IN ('cancelled','refunded') THEN 1 WHEN excluded.platform_status='unknown' THEN online_orders.status WHEN excluded.platform_status='checked_in' THEN 2 ELSE excluded.status END,
+      platform_status=CASE WHEN online_orders.platform_status IN ('cancelled','refunded') THEN online_orders.platform_status WHEN excluded.platform_status='unknown' THEN online_orders.platform_status ELSE excluded.platform_status END,
       platform_status_raw=CASE WHEN excluded.platform_status_raw<>'' THEN excluded.platform_status_raw ELSE online_orders.platform_status_raw END,
       platform_raw_json=CASE WHEN excluded.platform_raw_json<>'{}' THEN excluded.platform_raw_json ELSE online_orders.platform_raw_json END,
       used=online_orders.used,used_room=online_orders.used_room,reserved_room=online_orders.reserved_room,redeemed_rooms=online_orders.redeemed_rooms,
