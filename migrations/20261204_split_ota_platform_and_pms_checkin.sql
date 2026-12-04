@@ -69,7 +69,7 @@ SELECT
   slot_no,
   CASE WHEN slot_no <= redeemed THEN 'checked_in' ELSE 'pending' END,
   CASE WHEN redeemed = 1 AND slot_no = 1 THEN trim(used_room) ELSE '' END,
-  CASE WHEN slot_no <= redeemed THEN created_at ELSE '' END,
+  '', -- 历史核销记录没有可靠的实际入住时间，不伪造时间戳
   '',
   CASE WHEN slot_no <= redeemed THEN 'legacy:' || order_no || ':' || slot_no ELSE '' END,
   '',
