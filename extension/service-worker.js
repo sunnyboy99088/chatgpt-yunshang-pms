@@ -19,9 +19,21 @@ chrome.alarms.onAlarm.addListener(async alarm => {
     try { await chrome.tabs.sendMessage(tab.id, { type: "REFRESH_OTA", platform }); } catch {}
   }
 });
+let syncQueue = Promise.resolve();
+const lastQueuedCaptureAt = { meituan: 0, ctrip: 0 };
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "SYNC_OTA_ORDERS") {
-    syncOrders(message.payload).then(sendResponse).catch(error => sendResponse({ ok:false, error:String(error?.message || error) }));
+    // 同一平台按捕获顺序串行发送，避免较早的响应晚到覆盖新状态。
+    syncQueue = syncQueue.then(async () => {
+      const platform = message.payload?.platform;
+      const capturedAt = Number(message.payload?.capturedAt) || Date.now();
+      if (platform && capturedAt < (lastQueuedCaptureAt[platform] || 0)) {
+        return { ok:true, skipped:true, reason:"忽略较早捕获的旧响应" };
+      }
+      if (platform) lastQueuedCaptureAt[platform] = capturedAt;
+      return syncOrders(message.payload);
+    });
+    syncQueue.then(sendResponse).catch(error => sendResponse({ ok:false, error:String(error?.message || error) }));
     return true;
   }
 });
@@ -29,7 +41,7 @@ async function syncOrders(payload) {
   const s = await settings();
   if (!s.enabled) return { ok:false, skipped:true, error:"自动同步已暂停" };
   const platform = payload?.platform;
-  const orders = Array.isArray(payload?.orders) ? payload.orders.slice(0, platform === "ctrip" ? 20 : 10) : [];
+  const orders = Array.isArray(payload?.orders) ? payload.orders : [];
   await chrome.storage.local.set({ lastCaptureAt:Date.now(), lastCapturePlatform:platform || "unknown", lastCaptureCount:orders.length, lastSyncError:"" });
   if (!orders.length) { const error = "已捕获订单列表响应，但列表为空或字段结构未匹配"; await chrome.storage.local.set({ lastSyncError:error, lastSyncErrorAt:Date.now() }); return { ok:false, skipped:true, error }; }
   const isCtrip = platform === "ctrip";
