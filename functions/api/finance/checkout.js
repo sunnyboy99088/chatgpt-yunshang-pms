@@ -67,6 +67,19 @@ export async function onRequestPost(context) {
     db.prepare("UPDATE rooms SET status='cleaning',stay_json=NULL,updated_at=?1 WHERE room_no=?2 AND status='occupied' AND stay_json=?3")
       .bind(marker, roomId, room.stay_json)
   ];
+  const onlineOrderNo = String(stay.orderNo || "").trim();
+  if (onlineOrderNo) {
+    statements.push(
+      db.prepare(`UPDATE online_order_rooms SET checkin_status='checked_out',checkout_time=?1,checkout_operation_id=?2,updated_at=?1
+        WHERE order_no=?3 AND room_no=?4 AND checkin_status='checked_in'
+          AND EXISTS(SELECT 1 FROM rooms WHERE room_no=?4 AND status='cleaning' AND updated_at=?2 AND stay_json IS NULL)`)
+        .bind(createdAt,key,onlineOrderNo,roomId),
+      db.prepare(`INSERT INTO online_order_room_history(id,order_no,order_room_id,event_type,old_room_no,new_room_no,event_time,operator_id,operator_name,operation_id,note)
+        SELECT ?1,?2,id,'checkout',room_no,room_no,?3,?4,?5,?6,'PMS退房；保留已办理入住事实'
+        FROM online_order_rooms WHERE order_no=?2 AND checkout_operation_id=?6 AND room_no=?7`)
+        .bind(`ota-room-checkout:${key}`,onlineOrderNo,createdAt,user.id,user.displayName,key,roomId)
+    );
+  }
   if (ledger) {
     statements.push(db.prepare(`INSERT INTO ledger_records(id,biz_date,biz_time,shift,room_id,guest_name,id_card,pay_mode,channel,biz_type,description,std_fee,fee,deposit,cashier,audit_status,locked,phone)
       SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'checkout_refund',?10,0,0,?11,?12,'auto_exempt',0,?15
