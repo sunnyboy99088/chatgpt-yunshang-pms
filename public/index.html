@@ -6100,12 +6100,12 @@ function renderAuditPage() {
   const otaAuditRows = otaOrdersForAudit.flatMap(o => o.orderRooms.map(unit => {
     const ledger = (state.ledger || []).find(l => l.otaRoomUnitId && l.otaRoomUnitId === unit.id);
     const checked = unit.checkinStatus === 'checked_in' || unit.checkinStatus === 'checked_out';
-    const issue = checked && !ledger ? '已办理入住但缺少财务流水' : (!checked && ledger ? '未办理入住却存在关联流水' : '');
+    const issue = checked && !ledger ? '已办理入住但缺少财务流水' : (!checked && ledger ? '未办理入住却存在关联流水' : (checked && ledger && Number(ledger.fee||0) === 0 ? '已入账金额为0，请核对平台底价' : ''));
     return { order:o, unit, ledger, checked, issue };
   }));
-  const otaIssueCount = otaAuditRows.filter(x => x.issue).length;
   const otaLegacyUnlinkedRows = (state.ledger || []).filter(l => l.payMode === 'online' && l.bizType === 'checkin' && !l.otaRoomUnitId);
   const otaLegacyUnlinked = otaLegacyUnlinkedRows.length;
+  const otaIssueCount = otaAuditRows.filter(x => x.issue).length + otaLegacyUnlinked;
 
   container.innerHTML = `
     <div class="card" style="margin-bottom:16px;">
