@@ -304,32 +304,26 @@ export async function onRequestPost({ request, env }) {
         updated_at = excluded.updated_at
     `;
 
-    const statements = rows.map((r) =>
+    const statements = rows.flatMap((r) => [
       db.prepare(sql).bind(
-        r.order_no,
-        r.platform,
-        r.status,
-        r.guest_name,
-        r.id_card,
-        r.phone,
-        r.room_type_hint,
-        r.days,
-        r.bottom_price,
-        r.used,
-        r.used_room,
-        r.reserved_room,
-        r.booked_rooms,
-        r.booked_rooms_2,
-        r.redeemed_rooms,
-        r.platform_stay_range,
-        r.actual_stay_range,
-        r.created_at,
-        r.updated_at,
-        r.platform_status,
-        r.platform_status_raw,
-        r.platform_raw_json
-      )
-    );
+        r.order_no,r.platform,r.status,r.guest_name,r.id_card,r.phone,
+        r.room_type_hint,r.days,r.bottom_price,r.used,r.used_room,r.reserved_room,
+        r.booked_rooms,r.booked_rooms_2,r.redeemed_rooms,r.platform_stay_range,
+        r.actual_stay_range,r.created_at,r.updated_at,r.platform_status,
+        r.platform_status_raw,r.platform_raw_json
+      ),
+      db.prepare(`WITH RECURSIVE seq(n) AS (
+          SELECT 1 UNION ALL SELECT n+1 FROM seq
+          WHERE n < (SELECT MAX(1,booked_rooms) FROM online_orders WHERE order_no=?1)
+        )
+        INSERT OR IGNORE INTO online_order_rooms(
+          id,order_no,slot_no,checkin_status,room_no,checkin_time,checkout_time,
+          checkin_operation_id,checkout_operation_id,created_at,updated_at
+        )
+        SELECT 'slot:'||?1||':'||seq.n,?1,seq.n,'pending','','','','', '',?2,?2
+        FROM seq WHERE EXISTS(SELECT 1 FROM online_orders WHERE order_no=?1)`)
+        .bind(r.order_no,nowStr)
+    ]);
 
     const version = String(Date.now());
     statements.push(db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at")
