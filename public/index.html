@@ -3886,7 +3886,7 @@ function syncOtaOrderDropdown(){
  const sel=document.getElementById('ciOnlineOrderSelect');const list=ensureOtaOrderDropdown();if(!sel)return;
  otaOrderDropdownRows=Array.from(sel.options).map(o=>({value:o.value,label:o.textContent,disabled:o.disabled,future:o.textContent.includes('未到入住日'),order:(state.onlineOrders||[]).find(x=>String(x.orderNo)===String(o.value))}));
  list.innerHTML=otaOrderDropdownRows.map((r,i)=>'<div class="ota-order-dropdown-item'+(r.disabled?' disabled':'')+(r.future?' future':'')+(r.value===sel.value?' selected':'')+'" role="option" aria-selected="'+(r.value===sel.value)+'" data-index="'+i+'">'+escapeOtaHtml(r.label)+'</div>').join('')||'<div class="ota-order-dropdown-empty">该平台暂无同步订单</div>';
- list.querySelectorAll('.ota-order-dropdown-item:not(.disabled)').forEach(el=>{
+ list.querySelectorAll('.ota-order-dropdown-item').forEach(el=>{
   el.addEventListener('mouseenter',ev=>{const r=otaOrderDropdownRows[+el.dataset.index];showOtaOrderHoverDetail(r?.order,ev.clientX,ev.clientY);});
   el.addEventListener('mousemove',ev=>moveOtaOrderHoverDetail(ev.clientX,ev.clientY));
   el.addEventListener('mouseleave',hideOtaOrderHoverDetail);
