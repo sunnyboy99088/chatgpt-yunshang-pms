@@ -308,6 +308,29 @@ export async function onRequestPost({ request, env }) {
           ELSE online_orders.platform_stay_range
         END,
         updated_at = excluded.updated_at
+      WHERE
+        (CASE
+          WHEN online_orders.platform_status IN ('cancelled','refunded') THEN 1
+          WHEN excluded.platform_status = 'unknown' THEN online_orders.status
+          WHEN online_orders.platform_status = 'checked_in' AND excluded.platform_status IN ('accepted','new') THEN 2
+          ELSE excluded.status
+        END) IS NOT online_orders.status
+        OR (CASE
+          WHEN online_orders.platform_status IN ('cancelled','refunded') THEN online_orders.platform_status
+          WHEN excluded.platform_status = 'unknown' THEN online_orders.platform_status
+          WHEN online_orders.platform_status = 'checked_in' AND excluded.platform_status IN ('accepted','new') THEN 'checked_in'
+          ELSE excluded.platform_status
+        END) IS NOT online_orders.platform_status
+        OR (excluded.platform_status_raw <> '' AND excluded.platform_status_raw IS NOT online_orders.platform_status_raw)
+        OR (excluded.platform_raw_json <> '{}' AND excluded.platform_raw_json IS NOT online_orders.platform_raw_json)
+        OR (excluded.guest_name <> '' AND excluded.guest_name IS NOT online_orders.guest_name)
+        OR (excluded.id_card <> '' AND excluded.id_card IS NOT online_orders.id_card)
+        OR (excluded.phone <> '' AND excluded.phone IS NOT online_orders.phone)
+        OR (excluded.room_type_hint <> '' AND excluded.room_type_hint IS NOT online_orders.room_type_hint)
+        OR excluded.days IS NOT online_orders.days
+        OR (excluded.bottom_price > 0 AND excluded.bottom_price IS NOT online_orders.bottom_price)
+        OR MAX(online_orders.booked_rooms, excluded.booked_rooms, online_orders.redeemed_rooms) IS NOT online_orders.booked_rooms
+        OR (excluded.platform_stay_range <> '' AND excluded.platform_stay_range IS NOT online_orders.platform_stay_range)
     `;
 
     const statements = rows.map((r) =>
@@ -333,16 +356,20 @@ export async function onRequestPost({ request, env }) {
       .bind(nowStr));
 
     const version = String(Date.now());
-    statements.push(db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at")
-      .bind(JSON.stringify(version), nowStr));
-    await db.batch(statements);
+    const batchResults = await db.batch(statements);
+    const changedCount = batchResults.reduce((sum, result) => sum + Number(result?.meta?.changes || 0), 0);
+    if (changedCount > 0) {
+      await db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at")
+        .bind(JSON.stringify(version), nowStr).run();
+    }
 
     return jsonResponse(
       {
         ok: true,
         syncedCount: rows.length,
+        changedCount,
         orderNos: rows.map((r) => r.order_no),
-        version,
+        version: changedCount > 0 ? version : null,
       },
       200,
       corsHeaders
