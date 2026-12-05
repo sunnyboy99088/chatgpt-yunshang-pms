@@ -4807,8 +4807,8 @@ function ensurePeripheralFaultTooltip(){
   document.addEventListener('pointerout',e=>{if(e.target.closest?.('.peri-fault-ellipsis'))tip.classList.remove('open');});
 }
 
-function renderPeripheralsPage()
-  ensurePeripheralFaultTooltip(); {
+function renderPeripheralsPage() {
+  ensurePeripheralFaultTooltip();
   reconcileAllPeripherals();
   const isAdmin = state.role === 'admin';
   const canRepair = canManagePeripheralRepair();
