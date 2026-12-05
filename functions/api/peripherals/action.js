@@ -19,6 +19,23 @@ export async function onRequestPost(c){
  const audit=(kind,name,n,payload)=>db.prepare(`INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)`).bind(eventId,kind,name||"",n||0,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify(payload));
  const log=(name,act,n,total,target="",no="",guest="",amount=0,periId=id)=>{const text=String(act||"");const isBorrow=/借出|入住借出|归还|报损/.test(text);return db.prepare(`INSERT INTO peripheral_logs(id,log_type,log_time,target_type,target_no,guest_name,peri_name,action,qty,total_after,amount,operator,peri_id,peri_img_snapshot) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,COALESCE((SELECT id FROM peripherals WHERE id=?13 LIMIT 1),''),COALESCE((SELECT img_data FROM peripherals WHERE id=?13 LIMIT 1),''))`).bind(`PL${crypto.randomUUID().replace(/-/g,"")}`,isBorrow?"borrow":"stock",at,target,no,guest,name,text,n,total,Number(amount)||0,u.displayName,periId);};
  try{
+  if(action==="stock_damage"){
+   if(!p)return fail("外设不存在",404);
+   if(!Number.isInteger(qty)||qty<1||qty>50)return fail("报损数量无效");
+   const fault=txt(b.fault,500);
+   if(!fault)return fail("报损必须填写故障说明");
+   if(num(p.available)<qty)return fail("当前可借库存不足，无法报损",409);
+   const damageId="PI"+crypto.randomUUID().replace(/-/g,"");
+   const expectedAvailable=num(p.available)-qty,expectedDamaged=num(p.damaged)+qty;
+   const statements=[
+    db.prepare("UPDATE peripherals SET available=available-?1,damaged=damaged+?1,updated_at=?2 WHERE id=?3 AND available>=?1").bind(qty,at,id),
+    db.prepare("INSERT INTO peripheral_incidents(id,incident_type,peri_id,peri_name,qty,source_label,guest_name,fault,status,created_time,operator) SELECT ?1,'damage',?2,?3,?4,'外设库存管理','',?5,'pending',?6,?7 WHERE EXISTS(SELECT 1 FROM peripherals WHERE id=?2 AND available=?8 AND damaged=?9)").bind(damageId,id,p.name,qty,fault,at,u.displayName,expectedAvailable,expectedDamaged),
+    log(p.name,"库存报损："+fault,qty,p.total,"库存","外设库存管理"),
+    db.prepare("INSERT INTO inventory_audit_events(event_id,event_kind,peripheral_name,quantity,operator_id,operator_name,operator_role,event_time,business_date,shift_name,payload_json) SELECT ?1,'stock_damage',?2,?3,?4,?5,?6,?7,?8,?9,?10 WHERE EXISTS(SELECT 1 FROM peripherals WHERE id=?11 AND available=?12 AND damaged=?13) AND EXISTS(SELECT 1 FROM peripheral_incidents WHERE id=?14 AND status='pending')").bind(eventId,p.name,qty,u.id,u.displayName,u.role,at,shift.business_date,shift.shift_name,JSON.stringify({damageId,fault}),id,expectedAvailable,expectedDamaged,damageId)
+   ];
+   try{await db.batch(statements);const saved=await db.prepare("SELECT event_id FROM inventory_audit_events WHERE event_id=?1").bind(eventId).first();if(!saved)return fail("库存状态已变化，报损未完成，请刷新后重试",409);return jsonResp({ok:true,action,damageId});}
+   catch(err){console.error("库存报损事务失败",err);return fail("库存报损未完成，库存与报损记录已回滚，请刷新后重试",409);}
+  }
   if(action==="room_borrow"||action==="room_return"||action==="room_damage"){
    const roomId=txt(b.roomId,80),r=await db.prepare("SELECT id,status,stay_json FROM rooms WHERE room_no=?1").bind(roomId).first();
    if(!r||r.status!=="occupied"||!r.stay_json)return fail("房间当前没有有效入住记录",409);
