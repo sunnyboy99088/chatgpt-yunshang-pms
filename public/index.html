@@ -3073,14 +3073,12 @@ function verifyOtaOrderToCheckIn(orderNo) {
 
 // ==================== 1. 实时房态看板 ====================
 function renderRoomsPage() {
+  const activeRoomOtaPlatforms = (state.otaPlatforms || []).filter(p => p.enabled);
+  const otaRoomFilterKey = p => 'ota_' + String(p.id).replace(/[^a-zA-Z0-9_-]/g, '_');
   const counts = {
     ALL: state.rooms.length,
     offline: 0,
     online: 0,
-    meituan: 0,
-    ctrip: 0,
-    douyin: 0,
-    amap: 0,
     free: 0,
     reserved: 0,
     occupied: 0,
@@ -3088,6 +3086,7 @@ function renderRoomsPage() {
     overdue: 0,
     cleaning: 0
   };
+  activeRoomOtaPlatforms.forEach(p => { counts[otaRoomFilterKey(p)] = 0; });
 
   state.rooms.forEach(r => {
     const vs = getRoomVisualStatus(r);
@@ -3096,10 +3095,8 @@ function renderRoomsPage() {
       if (r.stay.payMode === 'offline') counts.offline++;
       else {
         counts.online++;
-        if (r.stay.channel === '美团') counts.meituan++;
-        if (r.stay.channel === '携程') counts.ctrip++;
-        if (r.stay.channel === '抖音来客') counts.douyin++;
-        if (r.stay.channel === '高德酒店') counts.amap++;
+        const platform = activeRoomOtaPlatforms.find(p => String(p.name) === String(r.stay.channel));
+        if (platform) counts[otaRoomFilterKey(platform)]++;
       }
     }
   });
@@ -3139,10 +3136,7 @@ function renderRoomsPage() {
     { key: 'cleaning', label: `待打扫/查房 (${counts.cleaning})` },
     { key: 'offline', label: `线下客 (${counts.offline})` },
     { key: 'online', label: `线上客 (${counts.online})` },
-    { key: 'meituan', label: `美团 (${counts.meituan})` },
-    { key: 'ctrip', label: `携程 (${counts.ctrip})` },
-    { key: 'douyin', label: `抖音 (${counts.douyin})` },
-    { key: 'amap', label: `高德 (${counts.amap})` }
+    ...activeRoomOtaPlatforms.map(p => ({ key: otaRoomFilterKey(p), label: `${p.name} (${counts[otaRoomFilterKey(p)] || 0})` }))
   ];
 
   document.getElementById('roomFilterBar').innerHTML = filters.map(f =>
@@ -3155,10 +3149,8 @@ function renderRoomsPage() {
     if (state.roomFilter === 'occupied_all') return r.status === 'occupied';
     if (state.roomFilter === 'offline') return r.status === 'occupied' && r.stay?.payMode === 'offline';
     if (state.roomFilter === 'online') return r.status === 'occupied' && r.stay?.payMode === 'online';
-    if (state.roomFilter === 'meituan') return r.status === 'occupied' && r.stay?.channel === '美团';
-    if (state.roomFilter === 'ctrip') return r.status === 'occupied' && r.stay?.channel === '携程';
-    if (state.roomFilter === 'douyin') return r.status === 'occupied' && r.stay?.channel === '抖音来客';
-    if (state.roomFilter === 'amap') return r.status === 'occupied' && r.stay?.channel === '高德酒店';
+    const selectedOtaPlatform = activeRoomOtaPlatforms.find(p => otaRoomFilterKey(p) === state.roomFilter);
+    if (selectedOtaPlatform) return r.status === 'occupied' && r.stay?.channel === selectedOtaPlatform.name;
     return vs.code === state.roomFilter;
   });
 
