@@ -5423,20 +5423,10 @@ async function compressImageTo16x9DataUrl(file, callback) {
 }
 
 function openPeriImagePicker(mode) {
-  const isEdit = mode === 'edit';
-  const galleryId = isEdit ? 'editPeriGalleryInput' : 'newPeriGalleryInput';
-  const cameraId = isEdit ? 'editPeriCameraInput' : 'newPeriCameraInput';
-  const isMobile = window.matchMedia('(max-width: 767px), (pointer: coarse)').matches;
-  if (!isMobile) { document.getElementById(galleryId)?.click(); return; }
+  const inputId = mode === 'edit' ? 'editPeriGalleryInput' : 'newPeriGalleryInput';
+  // 直接调用系统图片选择器；手机端由系统提供拍照/相册入口，不再显示网页二次选择弹窗。
   document.getElementById('periImagePickerLayer')?.remove();
-  const layer = document.createElement('div');
-  layer.id = 'periImagePickerLayer';
-  layer.className = 'peri-image-picker-backdrop';
-  layer.innerHTML = '<div class="peri-image-picker" role="dialog" aria-modal="true"><h3>添加外设照片</h3><button type="button" class="picker-camera">📷　拍照上传</button><button type="button" class="picker-gallery">▣　从相册选择</button><button type="button" class="picker-cancel">取消</button></div>';
-  layer.addEventListener('click', event => { if (event.target === layer || event.target.closest('.picker-cancel')) layer.remove(); });
-  layer.querySelector('.picker-camera').addEventListener('click', () => { layer.remove(); document.getElementById(cameraId)?.click(); });
-  layer.querySelector('.picker-gallery').addEventListener('click', () => { layer.remove(); document.getElementById(galleryId)?.click(); });
-  document.body.appendChild(layer);
+  document.getElementById(inputId)?.click();
 }
 
 
