@@ -561,7 +561,7 @@ input:focus, select:focus, textarea:focus {
   .peri-img-4x3 {
     aspect-ratio: 16 / 9;
     width: 96px;
-    border-radius: 10px;
+    border-radius: 6px;
     background: #F8FAFC;
     border: 1px solid #E2E8F0;
     display: flex;
@@ -584,6 +584,8 @@ input:focus, select:focus, textarea:focus {
   .peri-img-4x3.preview-lg {
     width: 148px;
   }
+  .peri-damage-list-card .peri-img-4x3,
+  .peri-repair-list-card .peri-img-4x3 { border-radius: 4px; }
   .peri-img-4x3 img {
     width: 100%;
     height: 100%;
@@ -2225,6 +2227,17 @@ function showPeriZoomById(periId, e) {
     stage.innerHTML = getBuiltInPeriSvg(cat, true);
   }
   cap.textContent = `${peri.name} · [${cat}] · ¥${peri.rentFee}`;
+  pop.classList.add('open');
+  positionPeriZoom(e);
+}
+
+function showPeriZoomImage(src, caption, e) {
+  const pop = document.getElementById('periZoomPopover');
+  const stage = document.getElementById('periZoomStage');
+  const cap = document.getElementById('periZoomCaption');
+  if (!pop || !stage || !cap || !src) return;
+  stage.innerHTML = `<img src="${escapeHtml(src)}" alt="">`;
+  cap.textContent = caption || '外设图片';
   pop.classList.add('open');
   positionPeriZoom(e);
 }
@@ -4844,7 +4857,7 @@ function renderPeripheralsPage() {
 
   // 2. 外设报损清单：有数据才生成 HTML，否则隐藏
   const damageListHtml = state.damageList.length > 0 ? `
-    <div class="card" style="margin-bottom:16px;border-left:4px solid #DC2626;">
+    <div class="card peri-damage-list-card" style="margin-bottom:16px;border-left:4px solid #DC2626;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
         <div style="font-weight:700;font-size:15px;">外设报损清单（待处理 ${state.damageList.length} 条 · 不扣押金）</div>
         <span style="font-size:12px;color:#64748B;">管理员可对报损记录选择【报损修复】或【售后维修】处理后，该记录将自动从报损清单移除</span>
@@ -4890,7 +4903,7 @@ function renderPeripheralsPage() {
 
   // 3. 售后维修中清单：有数据才生成 HTML，否则隐藏
   const repairListHtml = state.repairItems.length > 0 ? `
-    <div class="card" style="margin-bottom:18px;border-left:4px solid #EA580C;">
+    <div class="card peri-repair-list-card" style="margin-bottom:18px;border-left:4px solid #EA580C;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
         <div style="font-weight:700;font-size:15px;">售后维修中清单（共 ${state.repairItems.reduce((s, r) => s + r.qty, 0)} 件维修中）</div>
         <span style="font-size:12px;color:#64748B;">返修确认须填写售后联系人或公司联系电话及处理说明</span>
@@ -5195,7 +5208,8 @@ function renderPeriLogImage(log) {
   );
   const src = String(row.periImage || live?.imgUrl || '').trim();
   if (src && /^(data:image\/(?:png|jpeg|jpg|webp|gif);base64,|https?:\/\/)/i.test(src)) {
-    return `<img src="${escapeHtml(src)}" alt="${escapeHtml(row.periName || '外设')}" style="width:56px;height:32px;object-fit:contain;vertical-align:middle;margin-right:7px;border:1px solid #E2E8F0;border-radius:5px;background:#fff;" onerror="this.style.display='none'">`;
+    const caption = `${row.periName || live?.name || '外设'} · [${live?.category || '外设'}]`;
+    return `<img src="${escapeHtml(src)}" alt="${escapeHtml(row.periName || '外设')}" data-zoom-image="${escapeHtml(src)}" data-zoom-caption="${escapeHtml(caption)}" onmouseenter="showPeriZoomImage(this.dataset.zoomImage,this.dataset.zoomCaption,event)" onmousemove="movePeriZoom(event)" onmouseleave="hidePeriZoom()" style="width:56px;height:32px;object-fit:contain;vertical-align:middle;margin-right:7px;border:1px solid #E2E8F0;border-radius:4px;background:#fff;cursor:zoom-in;" onerror="this.style.display='none'">`;
   }
   if (live) return renderPeriImage4x3Html(live, 'xs');
   return `<span style="display:inline-flex;width:56px;height:32px;align-items:center;justify-content:center;vertical-align:middle;margin-right:7px;color:#94A3B8;background:#F1F5F9;border-radius:5px;font-size:10px;">无图片</span>`;
