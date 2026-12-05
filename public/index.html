@@ -670,6 +670,16 @@
     white-space:normal; overflow:visible; text-overflow:unset; text-align:center;
     -webkit-font-smoothing:auto; text-rendering:auto;
   }
+  /* 外设库存六个操作按钮：统一柔和色系，按操作语义区分 */
+  .peri-stock-actions .peri-action-edit { background:#EFF6FF !important; color:#1D4ED8 !important; border:1px solid #BFDBFE !important; }
+  .peri-stock-actions .peri-action-stock { background:#ECFDF5 !important; color:#047857 !important; border:1px solid #A7F3D0 !important; }
+  .peri-stock-actions .peri-action-damage { background:#FFF1F2 !important; color:#BE123C !important; border:1px solid #FECDD3 !important; }
+  .peri-stock-actions .peri-action-repair { background:#FFFBEB !important; color:#B45309 !important; border:1px solid #FDE68A !important; }
+  .peri-stock-actions .peri-action-shelf { background:#F5F3FF !important; color:#6D28D9 !important; border:1px solid #DDD6FE !important; }
+  .peri-stock-actions .peri-action-delete { background:#FFF7F7 !important; color:#B91C1C !important; border:1px solid #FECACA !important; }
+  .peri-stock-actions .btn-sm:not(:disabled) { transition:background .15s,border-color .15s,transform .15s; }
+  .peri-stock-actions .btn-sm:not(:disabled):hover { filter:brightness(.97); transform:translateY(-1px); }
+  .peri-stock-actions .btn-sm:disabled { opacity:.42; cursor:not-allowed; }
   @media (max-width:380px) {
     .peri-stock-actions { gap:5px; }
     .peri-stock-actions .btn-sm { font-size:11px; padding:6px 2px; }
@@ -5034,14 +5044,14 @@ function renderPeripheralsPage() {
             </div>
 
             <div class="peri-stock-actions">
-              <button class="btn-secondary btn-sm" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="openEditPeriModal('${p.id}')">修改</button>
-              <button class="btn-secondary btn-sm" ${['admin','director'].includes(state.role) ? '' : 'disabled'} onclick="openAdjustStockModal('${p.id}')">补库/减库</button>
-              <button class="btn-danger btn-sm" onclick="openPeripheralDamageModal({mode:'stock_damage',periId:'${p.id}',qty:1,periName:'${String(p.name).replace(/'/g,"\\'")}',sourceLabel:'外设库存管理',guestName:''})">报损</button>
-              <button class="btn-amber-soft btn-sm" ${canRepair && st.available > 0 ? '' : 'disabled'} onclick="openSendRepairModal('${p.id}')">售后维修</button>
+              <button class="btn-sm peri-action-edit" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="openEditPeriModal('${p.id}')">修改</button>
+              <button class="btn-sm peri-action-stock" ${['admin','director'].includes(state.role) ? '' : 'disabled'} onclick="openAdjustStockModal('${p.id}')">补库/减库</button>
+              <button class="btn-sm peri-action-damage" onclick="openPeripheralDamageModal({mode:'stock_damage',periId:'${p.id}',qty:1,periName:'${String(p.name).replace(/'/g,"\\'")}',sourceLabel:'外设库存管理',guestName:''})">报损</button>
+              <button class="btn-sm peri-action-repair" ${canRepair && st.available > 0 ? '' : 'disabled'} onclick="openSendRepairModal('${p.id}')">售后维修</button>
               ${p.active
-                ? `<button class="btn-rose-soft btn-sm" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="offShelfPeripheral('${p.id}')">下架</button>`
-                : `<button class="btn-indigo-soft btn-sm" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="onShelfPeripheral('${p.id}')">上架</button>`}
-              <button class="btn-danger btn-sm" ${['admin','director'].includes(state.role) && deletable ? '' : 'disabled'} title="${deletable ? '删除该外设' : '需先下架且总库存为0才能删除'}" onclick="deletePeripheralItem('${p.id}')">删除</button>
+                ? `<button class="btn-sm peri-action-shelf" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="offShelfPeripheral('${p.id}')">下架</button>`
+                : `<button class="btn-sm peri-action-shelf" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="onShelfPeripheral('${p.id}')">上架</button>`}
+              <button class="btn-sm peri-action-delete" ${['admin','director'].includes(state.role) && deletable ? '' : 'disabled'} title="${deletable ? '删除该外设' : '需先下架且总库存为0才能删除'}" onclick="deletePeripheralItem('${p.id}')">删除</button>
             </div>
           </div>
         `;
