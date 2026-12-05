@@ -5046,7 +5046,7 @@ function renderPeripheralsPage() {
             <div class="peri-stock-actions">
               <button class="btn-sm peri-action-edit" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="openEditPeriModal('${p.id}')">修改</button>
               <button class="btn-sm peri-action-stock" ${['admin','director'].includes(state.role) ? '' : 'disabled'} onclick="openAdjustStockModal('${p.id}')">补库/减库</button>
-              <button class="btn-sm peri-action-damage" onclick="openPeripheralDamageModal({mode:'stock_damage',periId:'${p.id}',qty:1,periName:'${String(p.name).replace(/'/g,"\\'")}',sourceLabel:'外设库存管理',guestName:''})">报损</button>
+              <button class="btn-sm peri-action-damage" ${st.available > 0 ? '' : 'disabled title="当前可借库存为0，无法报损"'} onclick="openPeripheralDamageModal({mode:'stock_damage',periId:'${p.id}',qty:1,periName:'${String(p.name).replace(/'/g,"\\'")}',sourceLabel:'外设库存管理',guestName:''})">报损</button>
               <button class="btn-sm peri-action-repair" ${canRepair && st.available > 0 ? '' : 'disabled'} onclick="openSendRepairModal('${p.id}')">售后维修</button>
               ${p.active
                 ? `<button class="btn-sm peri-action-shelf" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="offShelfPeripheral('${p.id}')">下架</button>`
