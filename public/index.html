@@ -3827,7 +3827,12 @@ function onOnlinePlatformChange() {
     const blocked = !canRedeemFromPms(o) || reservedElsewhere;
     const suffix = future ? ' · 未到入住日' : '';
     const style = future ? ' style="background:#FFF1D6;color:#B45309;font-weight:600;"' : '';
-    return `<option value="${esc(o.orderNo)}"${blocked ? ' disabled' : ''}${style}>${esc(name)} · ${esc(roomType)} · ${remaining}/${booked}间 · ${esc(dateRange)} · ${Number(o.days || 1)}晚 · 平台：${getOtaPlatformStatusLabel(o)} · PMS：${getOtaPmsStatusLabel(o)}${suffix}</option>`;
+    // 下拉项只保留识别订单所需的关键信息；完整订单信息仍保留在订单数据中。
+    const shortRoom = roomType.length > 10 ? roomType.slice(0, 9) + '…' : roomType;
+    const shortDate = dateRange.replace(/\\d{4}-(\\d{2})-(\\d{2})/g, '$1-$2').replace(/\\s*~\\s*/g, '~');
+    const compactLabel = [name, shortRoom, shortDate].filter(Boolean).join(' · ');
+    const fullLabel = [name, roomType, `${remaining}/${booked}间`, dateRange, `${Number(o.days || 1)}晚`, `平台：${getOtaPlatformStatusLabel(o)}`, `PMS：${getOtaPmsStatusLabel(o)}${suffix}`].join(' · ');
+    return `<option value="${esc(o.orderNo)}"${blocked ? ' disabled' : ''}${style} title="${esc(fullLabel)}">${esc(compactLabel)}</option>`;
   }).join('');
   if (state.modalCtx.ciPresetOrderNo && orders.some(o => o.orderNo === state.modalCtx.ciPresetOrderNo)) {
     sel.value = state.modalCtx.ciPresetOrderNo;
