@@ -3596,13 +3596,20 @@ function onResOnlinePlatformChange() {
     sel.innerHTML = '<option value="">该平台暂无未核销线上订单</option>';
     document.getElementById('resPrepaidFee').value = 0;
     if (btn) btn.disabled = true;
+    syncOtaOrderDropdown('resOnlineOrderSelect');
     recalcReserveFee();
     return;
   }
 
-  sel.innerHTML = orders.map(o =>
-    `<option value="${o.orderNo}">${o.orderNo} · ${o.guestName} · 平台：${getOtaPlatformStatusLabel(o)} · PMS：${getOtaPmsStatusLabel(o)} · ${getOtaPmsRegisteredRooms(o)}/${Math.max(1,Number(o.bookedRooms)||1)}间</option>`
-  ).join('');
+  sel.innerHTML = orders.map(o => {
+    const booked=Math.max(1,Number(o.bookedRooms)||1), redeemed=Math.max(0,Number(o.redeemedRooms??0));
+    const remaining=Math.max(0,booked-redeemed), name=String(o.guestName||'未提供姓名').trim();
+    const room=String(o.roomTypeHint||'未注明房型').trim(), shortRoom=room.length>10?room.slice(0,9)+'…':room;
+    const label=`${name} · ${shortRoom} · ${remaining}间·${Number(o.days||1)}晚`;
+    const detail=[name,room,`${remaining}/${booked}间`,o.platformStayRange||'',`${Number(o.days||1)}晚`,`平台：${getOtaPlatformStatusLabel(o)}`,`PMS：${getOtaPmsStatusLabel(o)}`].join(' · ');
+    return `<option value="${escapeOtaHtml(o.orderNo)}" title="${escapeOtaHtml(detail)}">${escapeOtaHtml(label)}</option>`;
+  }).join('');
+  syncOtaOrderDropdown('resOnlineOrderSelect');
   if (btn) btn.disabled = false;
   onSelectResOnlineOrder();
 }
@@ -4518,14 +4525,20 @@ function onExtOnlinePlatformChange() {
       warnBox.textContent = `【${plat}】暂无未核销线上订单，请先在美团或携程平台完成订单同步。`;
     }
     if (submitBtn) submitBtn.disabled = true;
+    syncOtaOrderDropdown('extOnlineOrderSelect');
     recalcExtend();
     return;
   }
 
-  sel.innerHTML = orders.map(o =>
-    `<option value="${o.orderNo}">${o.orderNo} · ${o.guestName} · 平台：${getOtaPlatformStatusLabel(o)} · PMS：${getOtaPmsStatusLabel(o)} · ${getOtaPmsRegisteredRooms(o)}/${Math.max(1,Number(o.bookedRooms)||1)}间</option>`
-  ).join('');
-  if (warnBox) warnBox.style.display = 'none';
+  sel.innerHTML = orders.map(o => {
+    const booked=Math.max(1,Number(o.bookedRooms)||1), redeemed=Math.max(0,Number(o.redeemedRooms??0));
+    const remaining=Math.max(0,booked-redeemed), name=String(o.guestName||'未提供姓名').trim();
+    const room=String(o.roomTypeHint||'未注明房型').trim(), shortRoom=room.length>10?room.slice(0,9)+'…':room;
+    const label=`${name} · ${shortRoom} · ${remaining}间·${Number(o.days||1)}晚`;
+    const detail=[name,room,`${remaining}/${booked}间`,o.platformStayRange||'',`${Number(o.days||1)}晚`,`平台：${getOtaPlatformStatusLabel(o)}`,`PMS：${getOtaPmsStatusLabel(o)}`].join(' · ');
+    return `<option value="${escapeOtaHtml(o.orderNo)}" title="${escapeOtaHtml(detail)}">${escapeOtaHtml(label)}</option>`;
+  }).join('');
+  syncOtaOrderDropdown('extOnlineOrderSelect');
   if (submitBtn) submitBtn.disabled = false;
   onSelectExtPlatformOrder();
 }
