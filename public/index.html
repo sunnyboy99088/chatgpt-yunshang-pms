@@ -1595,21 +1595,20 @@ input:focus, select:focus, textarea:focus {
           <input type="number" id="extDailyPrice" readonly>
         </div>
 
-        <!-- [新增] 线上平台订单续住控件组 -->
         <div class="form-group" id="extOnlinePlatformGroup" style="display:none;">
           <label class="form-label">线上续住平台</label>
           <select id="extOnlinePlatform" onchange="onExtOnlinePlatformChange()"></select>
-        </div>
-        <div class="form-group" id="extOnlineOrderPickerGroup" style="display:none;">
-          <label class="form-label">该平台未核销线上订单</label>
-          <select id="extOnlineOrderSelect" onmousedown="return toggleOtaOrderDropdown(event, 'extOnlineOrderSelect')" onkeydown="handleOtaOrderDropdownKeydown(event, 'extOnlineOrderSelect')" onchange="onSelectExtPlatformOrder()" aria-haspopup="listbox" aria-expanded="false"></select>
         </div>
         <div class="form-group full" id="extOnlineOrderNoGroup" style="display:none;">
           <label class="form-label">续住平台订单号</label>
           <input type="text" id="extOnlineOrderNo" readonly>
         </div>
+        <div class="form-group" id="extOnlineOrderPickerGroup" style="display:none;">
+          <label class="form-label">该平台未核销线上订单</label>
+          <select id="extOnlineOrderSelect" onmousedown="return toggleOtaOrderDropdown(event, 'extOnlineOrderSelect')" onkeydown="handleOtaOrderDropdownKeydown(event, 'extOnlineOrderSelect')" onchange="onSelectExtPlatformOrder()" aria-haspopup="listbox" aria-expanded="false"></select>
+        </div>
 
-        <div class="form-group">
+        <div class="form-group" id="extDaysGroup">
           <label class="form-label" id="extDaysCapLabel">续住天数*</label>
           <div class="stepper-group">
             <button type="button" class="stepper-btn" onclick="stepExtendDays(-1)">−</button>
@@ -4486,6 +4485,7 @@ function switchExtendPayMode(mode) {
 
   document.getElementById('extDailyPriceGroup').style.display = isOff ? 'flex' : 'none';
   document.getElementById('extChannelGroup').style.display = isOff ? 'flex' : 'none';
+  document.getElementById('extDaysGroup').style.display = isOff ? 'flex' : 'none';
 
   document.getElementById('extOnlinePlatformGroup').style.display = !isOff ? 'flex' : 'none';
   document.getElementById('extOnlineOrderPickerGroup').style.display = !isOff ? 'flex' : 'none';
@@ -4543,7 +4543,7 @@ function onExtOnlinePlatformChange() {
   onSelectExtPlatformOrder();
 }
 
-// [新增] 选中线上续住订单后带入天数与底价
+// 选中线上续住订单后，内部读取订单晚数计算退房时间；线上模式不显示续住天数控件
 function onSelectExtPlatformOrder() {
   const orderNo = document.getElementById('extOnlineOrderSelect')?.value || '';
   const ord = state.onlineOrders.find(o => o.orderNo === orderNo);
