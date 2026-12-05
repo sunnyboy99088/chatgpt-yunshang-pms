@@ -5258,7 +5258,7 @@ function renderPeripheralFlowBody() {
                 <td>${log.guestName}</td>
                 <td>${renderPeriLogImage(log)}<strong>${log.periName}</strong></td>
                 <td>${log.qty} 件</td>
-                <td style="white-space:normal;max-width:260px;"><span class="badge ${log.action.includes('报损') ? 'badge-overdue' : log.action.includes('归还') ? 'badge-free' : 'badge-occupied'}">${log.action}</span></td>
+                <td style="max-width:240px;"><span title="${String(log.action || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}" style="display:inline-block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;cursor:help;" class="badge ${log.action.includes('报损') ? 'badge-overdue' : log.action.includes('归还') ? 'badge-free' : 'badge-occupied'}">${log.action}</span></td>
                 <td>${log.amount > 0 ? '¥' + log.amount : '¥0'}</td>
                 <td>${log.operator}</td>
               </tr>
@@ -5294,7 +5294,7 @@ function renderPeripheralFlowBody() {
               <tr>
                 <td>${formatFullDateTimeStr(log.time)}</td>
                 <td>${renderPeriLogImage(log)}<strong>${log.periName}</strong></td>
-                <td style="white-space:normal;max-width:300px;">${log.action}</td>
+                <td style="max-width:280px;"><span title="${String(log.action || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}" style="display:block;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help;">${log.action || ''}</span></td>
                 <td>${log.deltaQty > 0 ? '<span class="badge badge-free">+' + log.deltaQty + ' 件</span>' : log.deltaQty < 0 ? '<span class="badge badge-overdue">' + log.deltaQty + ' 件</span>' : '<span class="badge badge-cleaning">0 件</span>'}</td>
                 <td><strong>${log.totalAfter} 件</strong></td>
                 <td>${log.operator}</td>
