@@ -1445,7 +1445,7 @@
         </div>
         <div class="form-group" id="ciOnlineOrderPickerGroup" style="display:none;">
           <label class="form-label">该平台全部订单（不可核销订单会禁用）</label>
-          <select id="ciOnlineOrderSelect" onmousedown="return toggleOtaOrderDropdown(event)" onclick="return toggleOtaOrderDropdown(event)" onkeydown="handleOtaOrderDropdownKeydown(event)" aria-haspopup="listbox" aria-expanded="false"></select>
+          <select id="ciOnlineOrderSelect" onmousedown="return toggleOtaOrderDropdown(event)" onkeydown="handleOtaOrderDropdownKeydown(event)" aria-haspopup="listbox" aria-expanded="false"></select>
         </div>
         <div class="form-group" id="ciOnlineOrderNoGroup" style="display:none;">
           <label class="form-label">平台订单号</label>
@@ -3834,6 +3834,7 @@ function onOnlinePlatformChange() {
     document.getElementById('ciOnlineOrderNo').value = '';
     document.getElementById('ciRoomFee').value = 0;
     document.getElementById('ciSubmitBtn').disabled = true;
+    syncOtaOrderDropdown();
     return;
   }
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
