@@ -135,7 +135,18 @@ export async function onRequestPost({ request, env }) {
       bottom_price=CASE WHEN excluded.bottom_price>0 THEN excluded.bottom_price ELSE online_orders.bottom_price END,
       booked_rooms=MAX(online_orders.booked_rooms,excluded.booked_rooms,online_orders.redeemed_rooms),
       platform_stay_range=CASE WHEN excluded.platform_stay_range<>'' THEN excluded.platform_stay_range ELSE online_orders.platform_stay_range END,
-      updated_at=excluded.updated_at`;
+      updated_at=excluded.updated_at
+      WHERE
+        (CASE WHEN online_orders.platform_status IN ('cancelled','refunded') THEN 1 WHEN excluded.platform_status='unknown' THEN online_orders.status WHEN online_orders.platform_status='checked_in' AND excluded.platform_status='accepted' THEN 2 WHEN excluded.platform_status='checked_in' THEN 2 ELSE excluded.status END) IS NOT online_orders.status
+        OR (CASE WHEN online_orders.platform_status IN ('cancelled','refunded') THEN online_orders.platform_status WHEN excluded.platform_status='unknown' THEN online_orders.platform_status WHEN online_orders.platform_status='checked_in' AND excluded.platform_status='accepted' THEN 'checked_in' ELSE excluded.platform_status END) IS NOT online_orders.platform_status
+        OR (excluded.platform_status_raw<>'' AND excluded.platform_status_raw IS NOT online_orders.platform_status_raw)
+        OR (excluded.platform_raw_json<>'{}' AND excluded.platform_raw_json IS NOT online_orders.platform_raw_json)
+        OR (excluded.guest_name<>'' AND excluded.guest_name IS NOT online_orders.guest_name)
+        OR (excluded.room_type_hint<>'' AND excluded.room_type_hint IS NOT online_orders.room_type_hint)
+        OR excluded.days IS NOT online_orders.days
+        OR (excluded.bottom_price>0 AND excluded.bottom_price IS NOT online_orders.bottom_price)
+        OR MAX(online_orders.booked_rooms,excluded.booked_rooms,online_orders.redeemed_rooms) IS NOT online_orders.booked_rooms
+        OR (excluded.platform_stay_range<>'' AND excluded.platform_stay_range IS NOT online_orders.platform_stay_range)`;
     const statements = rows.map(x => db.prepare(sql).bind(
       x.order_no,x.status,x.guest_name,x.room_type_hint,x.days,x.bottom_price,
       String(x.booked_rooms),x.platform_stay_range,x.updated_at,x.platform_status,x.platform_status_raw,x.platform_raw_json
@@ -153,9 +164,13 @@ export async function onRequestPost({ request, env }) {
       FROM online_orders o CROSS JOIN seq WHERE seq.n<=MAX(1,o.booked_rooms)`)
       .bind(now));
     const version = String(Date.now());
-    statements.push(db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at").bind(JSON.stringify(version),now));
-    await db.batch(statements);
-    return reply({ok:true,syncedCount:rows.length,receivedCount:source.length,orderNos:rows.map(x=>x.order_no),version},200,headers);
+    const batchResults = await db.batch(statements);
+    const changedCount = batchResults.reduce((sum, result) => sum + Number(result?.meta?.changes || 0), 0);
+    if (changedCount > 0) {
+      await db.prepare("INSERT INTO system_config(cfg_key,cfg_value,updated_at) VALUES('syncVersion',?1,?2) ON CONFLICT(cfg_key) DO UPDATE SET cfg_value=excluded.cfg_value,updated_at=excluded.updated_at")
+        .bind(JSON.stringify(version),now).run();
+    }
+    return reply({ok:true,syncedCount:rows.length,changedCount,receivedCount:source.length,orderNos:rows.map(x=>x.order_no),version:changedCount>0?version:null},200,headers);
   } catch (error) {
     return reply({ok:false,error:String(error?.message || error)},500,headers);
   }
