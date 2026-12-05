@@ -4186,7 +4186,7 @@ function openPeripheralDamageModal(ctx) {
   state.modalCtx.pendingDamageCtx = ctx;
   document.getElementById('periDamageInfoBox').innerHTML = `
     报损外设：<strong>${ctx.periName}</strong> · 数量：<strong>${ctx.qty} 件</strong><br>
-    来源位置：<strong>${ctx.sourceLabel}</strong>（客人：${ctx.guestName} · 报损不扣押金）
+    来源位置：<strong>${ctx.sourceLabel}</strong>${ctx.guestName ? '（客人：' + ctx.guestName + ' · 报损不扣押金）' : '（直接从当前可借库存转入报损）'}
   `;
   document.getElementById('periDamageFaultInput').value = '';
   openModal('peripheralDamageModal');
@@ -4202,7 +4202,9 @@ async function submitPeripheralDamageModal() {
   if (!faultDesc) { showToast('必须填写外设故障说明，未填写无法提交报损！', 'error'); document.getElementById('periDamageFaultInput')?.focus(); return; }
   try {
     let data;
-    if (ctx.mode === 'room_modal' || (ctx.mode === 'board_key' && String(ctx.key || '').startsWith('hotel_'))) {
+    if (ctx.mode === 'stock_damage') {
+      data = await callPeripheralServerAction({ action: 'stock_damage', periId: ctx.periId, qty: ctx.qty, fault: faultDesc });
+    } else if (ctx.mode === 'room_modal' || (ctx.mode === 'board_key' && String(ctx.key || '').startsWith('hotel_'))) {
       const roomId = ctx.mode === 'room_modal' ? ctx.roomId : String(ctx.key).split('_')[1];
       const data = await callPeripheralServerAction({ action: 'room_damage', roomId, periId: ctx.periId, qty: ctx.qty, fault: faultDesc });
       const room = state.rooms.find(r => r.id === roomId); if (room) room.stay = data.room.stay;
@@ -5034,6 +5036,7 @@ function renderPeripheralsPage() {
             <div class="peri-stock-actions">
               <button class="btn-secondary btn-sm" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="openEditPeriModal('${p.id}')">修改</button>
               <button class="btn-secondary btn-sm" ${['admin','director'].includes(state.role) ? '' : 'disabled'} onclick="openAdjustStockModal('${p.id}')">补库/减库</button>
+              <button class="btn-danger btn-sm" onclick="openPeripheralDamageModal({mode:'stock_damage',periId:'${p.id}',qty:1,periName:'${String(p.name).replace(/'/g,"\\'")}',sourceLabel:'外设库存管理',guestName:''})">报损</button>
               <button class="btn-amber-soft btn-sm" ${canRepair && st.available > 0 ? '' : 'disabled'} onclick="openSendRepairModal('${p.id}')">售后维修</button>
               ${p.active
                 ? `<button class="btn-rose-soft btn-sm" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="offShelfPeripheral('${p.id}')">下架</button>`
