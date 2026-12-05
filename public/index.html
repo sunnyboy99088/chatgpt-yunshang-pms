@@ -992,7 +992,7 @@
 
 
   /* OTA订单选择：保留原生Select外观，展开列表采用同尺寸轻量原生风格 */
-  .ota-native-menu{position:fixed;z-index:10080;display:none;max-height:280px;overflow-y:auto;overflow-x:hidden;background:Canvas;border:1px solid ThreeDShadow;box-shadow:0 4px 10px rgba(0,0,0,.18);padding:2px 0;color:CanvasText;color-scheme:light dark}
+  .ota-native-menu{position:fixed;z-index:10080;display:none;max-height:280px;overflow-y:auto;overflow-x:hidden;background:Canvas;border:1px solid;padding:2px 0;color:CanvasText;color-scheme:light dark}
   .ota-native-menu.open{display:block}
   .ota-native-option{display:block;width:100%;height:30px;min-height:30px;padding:4px 8px;border:0;border-radius:0;background:Canvas;color:CanvasText;text-align:left;font:menu;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
   .ota-native-option:hover{background:Highlight;color:HighlightText}
@@ -3857,6 +3857,12 @@ function openOtaNativeOrderMenu() {
     menu.appendChild(row);
   });
   const r=sel.getBoundingClientRect();
+  const cs=getComputedStyle(sel);
+  menu.style.borderColor=cs.borderTopColor||cs.borderColor||'GrayText';
+  menu.style.borderRadius=cs.borderRadius||'0px';
+  menu.style.backgroundColor=cs.backgroundColor||'Canvas';
+  menu.style.color=cs.color||'CanvasText';
+  menu.style.font=cs.font||'menu';
   menu.style.left=r.left+'px'; menu.style.top=(r.bottom+2)+'px'; menu.style.width=r.width+'px';
   menu.style.maxWidth='min('+r.width+'px, calc(100vw - '+Math.max(8,r.left)+'px))';
   menu.classList.add('open'); tip.classList.remove('open');
@@ -3865,7 +3871,7 @@ function openOtaNativeOrderMenu() {
 }
 (function bindOtaNativeOrderSelect(){
   const bind=()=>{const sel=document.getElementById('ciOnlineOrderSelect');if(!sel||sel.dataset.otaNativeBound)return;sel.dataset.otaNativeBound='1';
-    sel.addEventListener('pointerdown',e=>{e.preventDefault();openOtaNativeOrderMenu();});
+    sel.addEventListener('pointerdown',e=>{e.preventDefault();const menu=document.getElementById('otaNativeOrderMenu');if(menu?.classList.contains('open'))closeOtaNativeOrderMenu();else openOtaNativeOrderMenu();});
     sel.addEventListener('keydown',e=>{if(['ArrowDown','ArrowUp','Enter',' '].includes(e.key)){e.preventDefault();openOtaNativeOrderMenu();}});
   };
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
