@@ -94,7 +94,7 @@
   }
 
   
-  #ciOnlineOrderSelect[aria-expanded="true"] { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12); }
+  #ciOnlineOrderSelect[aria-expanded="true"], #extOnlineOrderSelect[aria-expanded="true"], #resOnlineOrderSelect[aria-expanded="true"] { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12); }
 input:focus, select:focus, textarea:focus {
     border-color: var(--primary);
     box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
@@ -1602,7 +1602,7 @@ input:focus, select:focus, textarea:focus {
         </div>
         <div class="form-group" id="extOnlineOrderPickerGroup" style="display:none;">
           <label class="form-label">该平台未核销线上订单</label>
-          <select id="extOnlineOrderSelect" onchange="onSelectExtPlatformOrder()"></select>
+          <select id="extOnlineOrderSelect" onmousedown="return toggleOtaOrderDropdown(event, 'extOnlineOrderSelect')" onkeydown="handleOtaOrderDropdownKeydown(event, 'extOnlineOrderSelect')" onchange="onSelectExtPlatformOrder()" aria-haspopup="listbox" aria-expanded="false"></select>
         </div>
         <div class="form-group full" id="extOnlineOrderNoGroup" style="display:none;">
           <label class="form-label">续住平台订单号</label>
@@ -1671,7 +1671,7 @@ input:focus, select:focus, textarea:focus {
         </div>
         <div class="form-group" id="resOnlineOrderGroup" style="display:none;">
           <label class="form-label">未核销线上订单</label>
-          <select id="resOnlineOrderSelect" onchange="onSelectResOnlineOrder()"></select>
+          <select id="resOnlineOrderSelect" onmousedown="return toggleOtaOrderDropdown(event, 'resOnlineOrderSelect')" onkeydown="handleOtaOrderDropdownKeydown(event, 'resOnlineOrderSelect')" onchange="onSelectResOnlineOrder()" aria-haspopup="listbox" aria-expanded="false"></select>
         </div>
 
         <div class="form-group">
@@ -3891,28 +3891,18 @@ function onOnlinePlatformChange() {
 /* OTA订单自定义选项层：原生 select 外观保持不变 */
 const OTA_ORDER_DROPDOWN_STYLE={maxHeight:300};
 const OTA_ORDER_HOVER_STYLE={maxWidth:360,offset:14};
-let otaOrderHoverHideTimer=null,otaOrderDropdownOpen=false,otaOrderDropdownRows=[];
+const OTA_ORDER_SELECT_HANDLERS={ciOnlineOrderSelect:()=>onSelectPlatformOrder(),extOnlineOrderSelect:()=>onSelectExtPlatformOrder(),resOnlineOrderSelect:()=>onSelectResOnlineOrder()};
+let otaOrderHoverHideTimer=null,otaOrderDropdownOpen=false,otaOrderDropdownRows=[],otaOrderActiveSelectId='ciOnlineOrderSelect';
 function escapeOtaHtml(v){return String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function ensureOtaOrderDropdown(){let x=document.getElementById('otaOrderDropdownList');if(x)return x;x=document.createElement('div');x.id='otaOrderDropdownList';x.className='ota-order-dropdown-list';x.setAttribute('role','listbox');x.addEventListener('mousedown',e=>e.preventDefault());document.body.appendChild(x);return x;}
 function ensureOtaOrderHoverCard(){let x=document.getElementById('otaOrderHoverCard');if(x)return x;x=document.createElement('div');x.id='otaOrderHoverCard';x.className='ota-order-hover-card';x.setAttribute('role','tooltip');document.body.appendChild(x);return x;}
-function syncOtaOrderDropdown(){
- const sel=document.getElementById('ciOnlineOrderSelect');const list=ensureOtaOrderDropdown();if(!sel)return;
- otaOrderDropdownRows=Array.from(sel.options).map(o=>({value:o.value,label:o.textContent,disabled:o.disabled,future:o.textContent.includes('未到入住日'),order:(state.onlineOrders||[]).find(x=>String(x.orderNo)===String(o.value))}));
- list.innerHTML=otaOrderDropdownRows.map((r,i)=>'<div class="ota-order-dropdown-item'+(r.disabled?' disabled':'')+(r.future?' future':'')+(r.value===sel.value?' selected':'')+'" role="option" aria-selected="'+(r.value===sel.value)+'" data-index="'+i+'">'+escapeOtaHtml(r.label)+'</div>').join('')||'<div class="ota-order-dropdown-empty">该平台暂无同步订单</div>';
- list.querySelectorAll('.ota-order-dropdown-item').forEach(el=>{
-  el.addEventListener('mouseenter',ev=>{const r=otaOrderDropdownRows[+el.dataset.index];showOtaOrderHoverDetail(r?.order,ev.clientX,ev.clientY);});
-  el.addEventListener('mousemove',ev=>moveOtaOrderHoverDetail(ev.clientX,ev.clientY));
-  el.addEventListener('mouseleave',hideOtaOrderHoverDetail);
-  el.addEventListener('click',()=>{const r=otaOrderDropdownRows[+el.dataset.index];if(!r||r.disabled)return;sel.value=r.value;onSelectPlatformOrder();closeOtaOrderDropdown();sel.focus();});
- });
- if(otaOrderDropdownOpen)positionOtaOrderDropdown();
-}
-function toggleOtaOrderDropdown(ev){if(ev){ev.preventDefault();ev.stopPropagation();}otaOrderDropdownOpen?closeOtaOrderDropdown():openOtaOrderDropdown();return false;}
-function openOtaOrderDropdown(){const sel=document.getElementById('ciOnlineOrderSelect');if(!sel||sel.disabled)return;const active=document.activeElement;if(active&&active!==sel&&typeof active.blur==='function')active.blur();sel.focus({preventScroll:true});const list=ensureOtaOrderDropdown();syncOtaOrderDropdown();positionOtaOrderDropdown();list.classList.add('open');otaOrderDropdownOpen=true;sel.setAttribute('aria-expanded','true');}
-function positionOtaOrderDropdown(){const sel=document.getElementById('ciOnlineOrderSelect'),list=document.getElementById('otaOrderDropdownList');if(!sel||!list)return;const r=sel.getBoundingClientRect(),w=r.width;let top=r.bottom+2;if(innerHeight-top<150)top=Math.max(8,r.top-Math.min(300,r.top-8));list.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+'px';list.style.top=top+'px';list.style.width=w+'px';list.style.maxHeight=Math.max(100,Math.min(300,innerHeight-top-8))+'px';list.querySelector('.selected')?.scrollIntoView({block:'nearest'});}
-function closeOtaOrderDropdown(){otaOrderDropdownOpen=false;document.getElementById('otaOrderDropdownList')?.classList.remove('open');document.getElementById('ciOnlineOrderSelect')?.setAttribute('aria-expanded','false');hideOtaOrderHoverDetail();}
-function handleOtaOrderDropdownKeydown(ev){if(['Enter',' ','ArrowDown'].includes(ev.key)){ev.preventDefault();if(!otaOrderDropdownOpen)openOtaOrderDropdown();}else if(ev.key==='Escape'){ev.preventDefault();closeOtaOrderDropdown();}}
-document.addEventListener('mousedown',ev=>{if(otaOrderDropdownOpen&&!ev.target.closest('#otaOrderDropdownList')&&!ev.target.closest('#ciOnlineOrderSelect'))closeOtaOrderDropdown();});
+function syncOtaOrderDropdown(selectId=otaOrderActiveSelectId){const sel=document.getElementById(selectId),list=ensureOtaOrderDropdown();if(!sel)return;otaOrderActiveSelectId=selectId;otaOrderDropdownRows=Array.from(sel.options).map(o=>({value:o.value,label:o.textContent,disabled:o.disabled,future:o.textContent.includes('未到入住日'),order:(state.onlineOrders||[]).find(x=>String(x.orderNo)===String(o.value))}));list.innerHTML=otaOrderDropdownRows.map((r,i)=>'<div class="ota-order-dropdown-item'+(r.disabled?' disabled':'')+(r.future?' future':'')+(r.value===sel.value?' selected':'')+'" role="option" aria-selected="'+(r.value===sel.value)+'" data-index="'+i+'">'+escapeOtaHtml(r.label)+'</div>').join('')||'<div class="ota-order-dropdown-empty">该平台暂无同步订单</div>';list.querySelectorAll('.ota-order-dropdown-item').forEach(el=>{el.addEventListener('mouseenter',ev=>{const r=otaOrderDropdownRows[+el.dataset.index];showOtaOrderHoverDetail(r?.order,ev.clientX,ev.clientY);});el.addEventListener('mousemove',ev=>moveOtaOrderHoverDetail(ev.clientX,ev.clientY));el.addEventListener('mouseleave',hideOtaOrderHoverDetail);el.addEventListener('click',()=>{const r=otaOrderDropdownRows[+el.dataset.index];if(!r||r.disabled)return;sel.value=r.value;OTA_ORDER_SELECT_HANDLERS[selectId]?.();syncOtaOrderDropdown(selectId);closeOtaOrderDropdown();sel.focus();});});if(otaOrderDropdownOpen&&otaOrderActiveSelectId===selectId)positionOtaOrderDropdown();}
+function toggleOtaOrderDropdown(ev,selectId='ciOnlineOrderSelect'){if(ev){ev.preventDefault();ev.stopPropagation();}if(otaOrderDropdownOpen&&otaOrderActiveSelectId===selectId)closeOtaOrderDropdown();else openOtaOrderDropdown(selectId);return false;}
+function openOtaOrderDropdown(selectId='ciOnlineOrderSelect'){const sel=document.getElementById(selectId);if(!sel||sel.disabled)return;if(otaOrderDropdownOpen)closeOtaOrderDropdown();otaOrderActiveSelectId=selectId;const active=document.activeElement;if(active&&active!==sel&&typeof active.blur==='function')active.blur();sel.focus({preventScroll:true});const list=ensureOtaOrderDropdown();syncOtaOrderDropdown(selectId);positionOtaOrderDropdown();list.classList.add('open');otaOrderDropdownOpen=true;sel.setAttribute('aria-expanded','true');}
+function positionOtaOrderDropdown(){const sel=document.getElementById(otaOrderActiveSelectId),list=document.getElementById('otaOrderDropdownList');if(!sel||!list)return;const r=sel.getBoundingClientRect(),w=r.width;let top=r.bottom+2;if(innerHeight-top<150)top=Math.max(8,r.top-Math.min(300,r.top-8));list.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+'px';list.style.top=top+'px';list.style.width=w+'px';list.style.maxHeight=Math.max(100,Math.min(300,innerHeight-top-8))+'px';list.querySelector('.selected')?.scrollIntoView({block:'nearest'});}
+function closeOtaOrderDropdown(){otaOrderDropdownOpen=false;document.getElementById('otaOrderDropdownList')?.classList.remove('open');document.getElementById(otaOrderActiveSelectId)?.setAttribute('aria-expanded','false');hideOtaOrderHoverDetail();}
+function handleOtaOrderDropdownKeydown(ev,selectId='ciOnlineOrderSelect'){if(['Enter',' ','ArrowDown'].includes(ev.key)){ev.preventDefault();if(!otaOrderDropdownOpen||otaOrderActiveSelectId!==selectId)openOtaOrderDropdown(selectId);}else if(ev.key==='Escape'){ev.preventDefault();closeOtaOrderDropdown();}}
+document.addEventListener('mousedown',ev=>{if(otaOrderDropdownOpen&&!ev.target.closest('#otaOrderDropdownList')&&!ev.target.closest('#'+otaOrderActiveSelectId))closeOtaOrderDropdown();});
 window.addEventListener('resize',()=>{if(otaOrderDropdownOpen)positionOtaOrderDropdown();});
 window.addEventListener('scroll',ev=>{if(!otaOrderDropdownOpen)return;if(ev.target?.closest?.('#otaOrderDropdownList'))return;positionOtaOrderDropdown();},true);
 function showOtaOrderHoverDetail(order,x,y){
