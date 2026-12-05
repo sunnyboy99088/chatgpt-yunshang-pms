@@ -1033,13 +1033,8 @@
   @media(max-width:390px){.topbar-context{flex-basis:100%}.topbar-clock{margin-left:auto}.topbar-user{border-left:0;padding-left:0}}
 
 
-  /* OTA订单选择：保留原生Select外观，展开列表采用同尺寸轻量原生风格 */
-  .ota-native-menu{position:fixed;z-index:10080;display:none;max-height:280px;overflow-y:auto;overflow-x:hidden;background:Canvas;border:1px solid;padding:2px 0;color:CanvasText;color-scheme:light dark}
-  .ota-native-menu.open{display:block}
-  .ota-native-option{display:flex;align-items:center;justify-content:flex-start;box-sizing:border-box;width:100%;height:30px;min-height:30px;padding:0 8px;border:0;border-radius:0!important;appearance:none;-webkit-appearance:none;background:Canvas;color:inherit;text-align:left;font:inherit;font-size:inherit;line-height:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
-  .ota-native-option:hover{background:Highlight;color:HighlightText}
-  .ota-native-option:disabled{color:GrayText;background:Canvas}
-  .ota-native-option:disabled:hover{background:Canvas;color:GrayText}
+  /* OTA订单选择恢复浏览器原生下拉框；选中项超长省略，悬停显示订单详情 */
+  #ciOnlineOrderSelect{display:block;width:100%;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ota-native-tooltip{position:fixed;z-index:10090;display:none;max-width:min(380px,calc(100vw - 24px));padding:11px 13px;border:1px solid #C7D2FE;border-radius:9px;background:#fff;color:#1E293B;box-shadow:0 10px 28px rgba(15,23,42,.22);font-size:14px;line-height:1.7;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
   .ota-native-tooltip strong{color:#3730A3}
   .ota-native-tooltip.open{display:block}
@@ -3808,103 +3803,48 @@ function recalcCheckInFee() {
 }
 
 
-function closeOtaNativeOrderMenu() {
-  document.getElementById('otaNativeOrderMenu')?.classList.remove('open');
-  document.getElementById('otaNativeOrderTooltip')?.classList.remove('open');
-}
-function ensureOtaNativeOrderMenu() {
-  if (document.getElementById('otaNativeOrderMenu')) return;
-  const menu=document.createElement('div'); menu.id='otaNativeOrderMenu'; menu.className='ota-native-menu'; menu.setAttribute('role','listbox');
-  const tip=document.createElement('div'); tip.id='otaNativeOrderTooltip'; tip.className='ota-native-tooltip';
-  document.body.append(menu,tip);
-  menu.addEventListener('mousemove',e=>{
-    const row=e.target.closest('.ota-native-option'); if(!row) {tip.classList.remove('open');return;}
-    const order=state.onlineOrders.find(o=>String(o.orderNo)===String(row.dataset.value));
-    if(!order){tip.innerHTML='<strong>'+escapeHtml(row.textContent)+'</strong>';}
-    else{
-      const booked=Math.max(1,Number(order.bookedRooms||1));
-      const redeemed=Math.max(0,Number(order.redeemedRooms??0));
-      tip.innerHTML=[
-        '<strong>'+escapeHtml(String(order.guestName||'未提供姓名'))+'</strong>',
-        '订单号：'+escapeHtml(String(order.orderNo||'—')),
-        '房型：'+escapeHtml(String(order.roomTypeHint||'未注明房型')),
-        '房间数量：'+Math.max(0,booked-redeemed)+'/'+booked+' 间（剩余/预订）',
-        '入住日期：'+escapeHtml(String(order.platformStayRange||'未注明')),
-        '入住晚数：'+Math.max(1,Number(order.days||1))+' 晚',
-        '底价：¥'+Number(order.bottomPrice||0).toFixed(2),
-        '平台状态：'+escapeHtml(getOtaPlatformStatusLabel(order)),
-        'PMS状态：'+escapeHtml(getOtaPmsStatusLabel(order)),
-        order.reservedRoom?'已指定房间：'+escapeHtml(String(order.reservedRoom)):'房间分配：尚未指定'
-      ].join('<br>');
-    }
+function ensureOtaOrderTooltip() {
+  if (document.getElementById('otaNativeOrderTooltip')) return;
+  const tip=document.createElement('div');
+  tip.id='otaNativeOrderTooltip';
+  tip.className='ota-native-tooltip';
+  document.body.appendChild(tip);
+  const select=document.getElementById('ciOnlineOrderSelect');
+  if(!select || select.dataset.otaTooltipBound) return;
+  select.dataset.otaTooltipBound='1';
+  const renderTip=e=>{
+    const order=state.onlineOrders.find(o=>String(o.orderNo)===String(select.value));
+    if(!order){tip.classList.remove('open');return;}
+    const booked=Math.max(1,Number(order.bookedRooms||1));
+    const redeemed=Math.max(0,Number(order.redeemedRooms??0));
+    tip.innerHTML=[
+      '<strong>'+escapeHtml(String(order.guestName||'未提供姓名'))+'</strong>',
+      '订单号：'+escapeHtml(String(order.orderNo||'—')),
+      '手机号：'+escapeHtml(String(order.phone||'未提供')),
+      '房型：'+escapeHtml(String(order.roomTypeHint||'未注明房型')),
+      '剩余/预订房间：'+Math.max(0,booked-redeemed)+'/'+booked+' 间',
+      '入住日期：'+escapeHtml(String(order.platformStayRange||'未注明')),
+      '入住晚数：'+Math.max(1,Number(order.days||1))+' 晚',
+      '底价：¥'+Number(order.bottomPrice||0).toFixed(2),
+      '平台状态：'+escapeHtml(getOtaPlatformStatusLabel(order)),
+      'PMS状态：'+escapeHtml(getOtaPmsStatusLabel(order)),
+      order.reservedRoom?'已指定房间：'+escapeHtml(String(order.reservedRoom)):'房间分配：尚未指定'
+    ].join('<br>');
     tip.classList.add('open');
     const gap=14,pad=12,w=tip.offsetWidth,h=tip.offsetHeight;
     let x=e.clientX+gap,y=e.clientY+gap;
-    if(x+w>window.innerWidth-pad)x=e.clientX-w-gap;
-    if(y+h>window.innerHeight-pad)y=e.clientY-h-gap;
-    tip.style.left=Math.max(pad,Math.min(x,window.innerWidth-w-pad))+'px';
-    tip.style.top=Math.max(pad,Math.min(y,window.innerHeight-h-pad))+'px';
-  });
-  menu.addEventListener('mouseleave',()=>tip.classList.remove('open'));
-  menu.addEventListener('click',e=>{
-    const row=e.target.closest('.ota-native-option'); if(!row||row.disabled)return;
-    const sel=document.getElementById('ciOnlineOrderSelect');
-    sel.value=row.dataset.value;
-    closeOtaNativeOrderMenu();
-    onSelectPlatformOrder();
-  });
-  document.addEventListener('pointerdown',e=>{
-    if(e.target.id==='ciOnlineOrderSelect'||menu.contains(e.target))return;
-    closeOtaNativeOrderMenu();
-  });
-  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeOtaNativeOrderMenu();});
-}
-function openOtaNativeOrderMenu() {
-  const sel=document.getElementById('ciOnlineOrderSelect'); if(!sel)return;
-  ensureOtaNativeOrderMenu();
-  const menu=document.getElementById('otaNativeOrderMenu');
-  const tip=document.getElementById('otaNativeOrderTooltip');
-  menu.innerHTML='';
-  [...sel.options].forEach(opt=>{
-    const row=document.createElement('button'); row.type='button'; row.className='ota-native-option';
-    row.textContent=opt.textContent; row.title='';
-    row.disabled=opt.disabled; row.dataset.value=opt.value;
-    const order=state.onlineOrders.find(o=>o.orderNo===opt.value);
-    row.dataset.detail=order ? [
-      '订单号：'+(order.orderNo||''),
-      '客人：'+(order.guestName||'未提供'),
-      '手机号：'+(order.phone||'未提供'),
-      '房型：'+(order.roomTypeHint||'未注明'),
-      '入住日期：'+(order.platformStayRange||'未注明'),
-      '房间数量：'+Math.max(1,Number(order.bookedRooms||1)),
-      '已办理：'+Math.max(0,Number(order.redeemedRooms||0)),
-      '晚数：'+Number(order.days||1),
-      '平台状态：'+getOtaPlatformStatusLabel(order),
-      'PMS状态：'+getOtaPmsStatusLabel(order),
-      '底价：¥'+Number(order.bottomPrice||0)
-    ].join('\n') : opt.textContent;
-    menu.appendChild(row);
-  });
-  const r=sel.getBoundingClientRect();
-  const cs=getComputedStyle(sel);
-  menu.style.borderColor=cs.borderTopColor||cs.borderColor||'GrayText';
-  menu.style.borderRadius=cs.borderRadius||'0px';
-  menu.style.backgroundColor=cs.backgroundColor||'Canvas';
-  menu.style.color=cs.color||'CanvasText';
-  menu.style.font=cs.font||'inherit';
-  menu.style.fontSize=cs.fontSize||'inherit';
-  menu.style.lineHeight=cs.lineHeight||'normal';
-  menu.style.left=r.left+'px'; menu.style.top=(r.bottom+2)+'px'; menu.style.width=r.width+'px';
-  menu.style.maxWidth='min('+r.width+'px, calc(100vw - '+Math.max(8,r.left)+'px))';
-  menu.classList.add('open'); tip.classList.remove('open');
-  const selected=menu.querySelector('.ota-native-option[data-value="'+CSS.escape(sel.value)+'"]');
-  if(selected) selected.scrollIntoView({block:'nearest'});
-}
-(function bindOtaNativeOrderSelect(){
-  const bind=()=>{const sel=document.getElementById('ciOnlineOrderSelect');if(!sel||sel.dataset.otaNativeBound)return;sel.dataset.otaNativeBound='1';
-    sel.addEventListener('pointerdown',e=>{e.preventDefault();const menu=document.getElementById('otaNativeOrderMenu');if(menu?.classList.contains('open'))closeOtaNativeOrderMenu();else openOtaNativeOrderMenu();});
-    sel.addEventListener('keydown',e=>{if(['ArrowDown','ArrowUp','Enter',' '].includes(e.key)){e.preventDefault();openOtaNativeOrderMenu();}});
+    if(x+w>innerWidth-pad)x=e.clientX-w-gap;
+    if(y+h>innerHeight-pad)y=e.clientY-h-gap;
+    tip.style.left=Math.max(pad,Math.min(x,innerWidth-w-pad))+'px';
+    tip.style.top=Math.max(pad,Math.min(y,innerHeight-h-pad))+'px';
   };
+  select.addEventListener('pointermove',renderTip);
+  select.addEventListener('pointerenter',renderTip);
+  select.addEventListener('pointerleave',()=>tip.classList.remove('open'));
+  select.addEventListener('change',()=>tip.classList.remove('open'));
+}
+(function bindOtaOrderTooltip(){
+  const bind=()=>ensureOtaOrderTooltip();
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
 })();
 
