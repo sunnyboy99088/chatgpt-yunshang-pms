@@ -3899,7 +3899,7 @@ function closeOtaOrderDropdown(){otaOrderDropdownOpen=false;document.getElementB
 function handleOtaOrderDropdownKeydown(ev){if(['Enter',' ','ArrowDown'].includes(ev.key)){ev.preventDefault();if(!otaOrderDropdownOpen)openOtaOrderDropdown();}else if(ev.key==='Escape'){ev.preventDefault();closeOtaOrderDropdown();}}
 document.addEventListener('mousedown',ev=>{if(otaOrderDropdownOpen&&!ev.target.closest('#otaOrderDropdownList')&&!ev.target.closest('#ciOnlineOrderSelect'))closeOtaOrderDropdown();});
 window.addEventListener('resize',()=>{if(otaOrderDropdownOpen)positionOtaOrderDropdown();});
-window.addEventListener('scroll',()=>{if(otaOrderDropdownOpen)positionOtaOrderDropdown();},true);
+window.addEventListener('scroll',ev=>{if(!otaOrderDropdownOpen)return;if(ev.target?.closest?.('#otaOrderDropdownList'))return;positionOtaOrderDropdown();},true);
 function showOtaOrderHoverDetail(order,x,y){
  if(!order)return hideOtaOrderHoverDetail();if(otaOrderHoverHideTimer)clearTimeout(otaOrderHoverHideTimer);
  const card=ensureOtaOrderHoverCard(),booked=Math.max(1,+order.bookedRooms||1),redeemed=Math.max(0,+(order.redeemedRooms??0)),remaining=Math.max(0,booked-redeemed);
