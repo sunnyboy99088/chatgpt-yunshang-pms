@@ -4904,7 +4904,7 @@ function renderPeripheralsPage() {
                 </td>
                 <td><span class="badge badge-overdue">${d.qty} 件</span></td>
                 <td>${formatFullDateTimeStr(d.time)}</td>
-                <td style="white-space:pre-wrap;word-break:break-word;min-width:280px;max-width:480px;line-height:1.5;color:#991B1B;font-weight:500;">${d.faultDesc || '未填写说明'}</td>
+                <td style="min-width:180px;max-width:300px;line-height:1.5;color:#991B1B;font-weight:500;"><span style="display:block;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:default;" title="${escapeHtml(d.faultDesc || '未填写说明')}">${escapeHtml(d.faultDesc || '未填写说明')}</span></td>
                 <td>
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                     <button class="btn-success btn-sm" ${canRepair ? '' : 'disabled'} onclick="repairDamagedItem('${d.id}')">报损修复</button>
@@ -4949,7 +4949,7 @@ function renderPeripheralsPage() {
                   </div>
                 </td>
                 <td><span class="badge badge-repair">${rp.qty} 件</span></td>
-                <td style="white-space:normal;min-width:160px;max-width:260px;color:#991B1B;font-weight:500;">${rp.fault}</td>
+                <td style="min-width:160px;max-width:280px;color:#991B1B;font-weight:500;"><span style="display:block;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:default;" title="${escapeHtml(rp.fault || '—')}">${escapeHtml(rp.fault || '—')}</span></td>
                 <td>${rp.contact}</td>
                 <td style="white-space:pre-wrap;word-break:break-word;min-width:160px;max-width:260px;line-height:1.5;">${rp.address || '—'}</td>
                 <td>${formatFullDateTimeStr(rp.sendTime)}</td>
