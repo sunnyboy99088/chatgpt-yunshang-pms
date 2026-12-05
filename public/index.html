@@ -5077,15 +5077,7 @@ function updateEditPeriImgPreview() {
   box.innerHTML = src ? `<img src="${src}" alt="外设16:9预览">` : getBuiltInPeriSvg(cat);
 }
 
-function handleEditPeriFileUpload(ev) {
-  const file = ev.target.files && ev.target.files[0];
-  if (!file) return;
-  compressImageTo16x9DataUrl(file, function(dataUrl) {
-    state.modalCtx.editPeriUploadedImg = dataUrl;
-    updateEditPeriImgPreview();
-    showToast('外设照片已更新为 16:9 并保存至数据库', 'success');
-  });
-}
+function handleEditPeriFileUpload(ev) { const file=ev.target.files?.[0]; if(file) openPeriPhotoEditor(file,'edit'); ev.target.value=''; }
 
 async function submitEditPeripheral() {
   if(!['admin','director','cashier'].includes(state.role))return;const p=state.peripherals.find(x=>x.id===state.modalCtx.editPeriId);if(!p)return;const name=state.role==='cashier'?p.name:document.getElementById('editPeriNameInput').value.trim(),category=document.getElementById('editPeriCategorySelect').value,rentFee=state.role==='cashier'?p.rentFee:Math.max(0,parseFloat(document.getElementById('editPeriRentInput').value)||0);if(!name){showToast('请填写外设名称','error');return;}
@@ -5422,6 +5414,63 @@ async function compressImageTo16x9DataUrl(file, callback) {
   }
 }
 
+
+/* 外设图片编辑器：16:9裁剪、旋转、缩放、拖动及重新选择 */
+let periPhotoEditor = null;
+function openPeriPhotoEditor(file, mode) {
+  if (!file || !file.type || !file.type.startsWith('image/')) { showToast('请选择有效的图片文件','error'); return; }
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    document.getElementById('periPhotoEditorLayer')?.remove();
+    const layer = document.createElement('div');
+    layer.id = 'periPhotoEditorLayer';
+    layer.style.cssText = 'position:fixed;inset:0;z-index:12000;background:#101522;color:#fff;display:flex;flex-direction:column;padding: max(14px,env(safe-area-inset-top)) 16px max(14px,env(safe-area-inset-bottom));font-family:inherit;';
+    layer.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 18px"><button type="button" data-act="cancel" style="background:none;color:#fff;font-size:16px;border:0">取消</button><strong style="font-size:18px">编辑外设图片</strong><button type="button" data-act="save" style="background:#635bff;color:#fff;border:0;border-radius:10px;padding:9px 18px;font-size:15px;font-weight:600">完成</button></div>
+      <div style="flex:1;min-height:120px;display:flex;align-items:center;justify-content:center;overflow:hidden">
+        <div id="periPhotoCropFrame" style="width:min(100%,560px);aspect-ratio:16/9;position:relative;overflow:hidden;background:#080b12;box-shadow:0 0 0 1px rgba(255,255,255,.35)">
+          <canvas id="periPhotoCanvas" style="width:100%;height:100%;display:block;touch-action:none"></canvas>
+          <div style="position:absolute;inset:0;pointer-events:none;background:linear-gradient(to right,transparent 33.2%,rgba(255,255,255,.22) 33.3%,transparent 33.6%,transparent 66.5%,rgba(255,255,255,.22) 66.7%,transparent 67%),linear-gradient(to bottom,transparent 33.2%,rgba(255,255,255,.22) 33.3%,transparent 33.6%,transparent 66.5%,rgba(255,255,255,.22) 66.7%,transparent 67%);"></div>
+        </div>
+      </div>
+      <div style="text-align:center;color:#cbd5e1;font-size:13px;padding:14px 0 8px">拖动照片调整位置 · 双指缩放或使用下方滑块</div>
+      <div style="display:flex;align-items:center;gap:12px;max-width:520px;width:100%;margin:0 auto;padding:8px 0 18px"><span>−</span><input id="periPhotoZoom" type="range" min="1" max="3" step=".01" value="1" style="flex:1;accent-color:#8b85ff"><span>＋</span></div>
+      <div style="display:flex;justify-content:center;gap:12px;padding:4px 0 14px;flex-wrap:wrap">
+        <button type="button" data-act="rotate-left" style="background:#273044;color:#fff;border:1px solid #46516a;border-radius:12px;padding:12px 18px">↶ 左旋转</button>
+        <button type="button" data-act="rotate-right" style="background:#273044;color:#fff;border:1px solid #46516a;border-radius:12px;padding:12px 18px">↷ 右旋转</button>
+        <button type="button" data-act="replace" style="background:#273044;color:#fff;border:1px solid #46516a;border-radius:12px;padding:12px 18px">更换图片</button>
+      </div>`;
+    document.body.appendChild(layer);
+    const canvas=layer.querySelector('#periPhotoCanvas'), ctx=canvas.getContext('2d'), zoomInput=layer.querySelector('#periPhotoZoom');
+    canvas.width=1280; canvas.height=720;
+    periPhotoEditor={mode,file,url,img,zoom:1,rotation:0,x:0,y:0,layer,canvas,ctx,pointers:new Map(),pinch:0};
+    const draw=()=>{
+      const s=Math.max(canvas.width/(Math.abs(Math.cos(periPhotoEditor.rotation))*img.width+Math.abs(Math.sin(periPhotoEditor.rotation))*img.height),canvas.height/(Math.abs(Math.sin(periPhotoEditor.rotation))*img.width+Math.abs(Math.cos(periPhotoEditor.rotation))*img.height))*periPhotoEditor.zoom;
+      ctx.clearRect(0,0,canvas.width,canvas.height);ctx.save();ctx.translate(canvas.width/2+periPhotoEditor.x,canvas.height/2+periPhotoEditor.y);ctx.rotate(periPhotoEditor.rotation);ctx.scale(s,s);ctx.drawImage(img,-img.width/2,-img.height/2);ctx.restore();
+    };
+    periPhotoEditor.draw=draw;draw();
+    zoomInput.addEventListener('input',()=>{periPhotoEditor.zoom=+zoomInput.value;draw();});
+    canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);periPhotoEditor.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(periPhotoEditor.pointers.size===2){const p=[...periPhotoEditor.pointers.values()];periPhotoEditor.pinch=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);}});
+    canvas.addEventListener('pointermove',e=>{if(!periPhotoEditor.pointers.has(e.pointerId))return;const prev=periPhotoEditor.pointers.get(e.pointerId);periPhotoEditor.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(periPhotoEditor.pointers.size===1){periPhotoEditor.x+=(e.clientX-prev.x)*canvas.width/canvas.getBoundingClientRect().width;periPhotoEditor.y+=(e.clientY-prev.y)*canvas.height/canvas.getBoundingClientRect().height;}else{const p=[...periPhotoEditor.pointers.values()],dist=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);if(periPhotoEditor.pinch){periPhotoEditor.zoom=Math.max(1,Math.min(3,periPhotoEditor.zoom*dist/periPhotoEditor.pinch));zoomInput.value=periPhotoEditor.zoom;}periPhotoEditor.pinch=dist;}draw();});
+    const release=e=>{periPhotoEditor.pointers.delete(e.pointerId);if(periPhotoEditor.pointers.size<2)periPhotoEditor.pinch=0;};canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release);
+    layer.addEventListener('click',async e=>{
+      const act=e.target.closest('[data-act]')?.dataset.act;if(!act)return;
+      if(act==='cancel'){URL.revokeObjectURL(url);layer.remove();return;}
+      if(act==='replace'){const input=document.createElement('input');input.type='file';input.accept='image/*';input.onchange=()=>{const next=input.files?.[0];if(next){URL.revokeObjectURL(periPhotoEditor.url);openPeriPhotoEditor(next,mode);}};input.click();return;}
+      if(act==='rotate-left'||act==='rotate-right'){periPhotoEditor.rotation+=(act==='rotate-left'?-1:1)*Math.PI/2;periPhotoEditor.x=0;periPhotoEditor.y=0;draw();return;}
+      if(act==='save'){
+        const out=document.createElement('canvas');out.width=1280;out.height=720;out.getContext('2d').drawImage(canvas,0,0);
+        let q=.88,data=out.toDataURL('image/jpeg',q);while(data.length*0.75>500*1024&&q>.45){q-=.08;data=out.toDataURL('image/jpeg',q);}
+        if(data.length*0.75>500*1024){showToast('图片压缩后仍超过500KB，请缩小图片或更换图片','error');return;}
+        if(mode==='edit'){state.modalCtx.editPeriUploadedImg=data;updateEditPeriImgPreview();}else{state.modalCtx.newPeriUploadedImg=data;updateNewPeriImgPreview();}
+        URL.revokeObjectURL(url);layer.remove();showToast('图片编辑完成，已压缩至500KB以内','success');
+      }
+    });
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);showToast('图片读取失败，请更换图片','error');};
+  img.src=url;
+}
+
 function openPeriImagePicker(mode) {
   const inputId = mode === 'edit' ? 'editPeriGalleryInput' : 'newPeriGalleryInput';
   // 直接调用系统图片选择器；手机端由系统提供拍照/相册入口，不再显示网页二次选择弹窗。
@@ -5448,15 +5497,7 @@ function openPeriUploadPreview(mode) {
   document.body.appendChild(layer);
 }
 
-function handleNewPeriFileUpload(ev) {
-  const file = ev.target.files && ev.target.files[0];
-  if (!file) return;
-  compressImageTo16x9DataUrl(file, function(dataUrl) {
-    state.modalCtx.newPeriUploadedImg = dataUrl;
-    updateNewPeriImgPreview();
-    showToast('外设照片已压缩为 16:9 并准备写入数据库', 'success');
-  });
-}
+function handleNewPeriFileUpload(ev) { const file=ev.target.files?.[0]; if(file) openPeriPhotoEditor(file,'new'); ev.target.value=''; }
 
 async function submitNewPeripheral() {
   if (!canAddPeripheral()) return;const name=document.getElementById('newPeriName').value.trim(),category=document.getElementById('newPeriCategory').value,rentFee=parseFloat(document.getElementById('newPeriPrice').value)||0,stock=Math.max(1,parseInt(document.getElementById('newPeriStock').value,10)||1);if(!name){showToast('请填写外设名称','error');return;}
