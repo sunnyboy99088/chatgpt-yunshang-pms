@@ -1034,6 +1034,24 @@
 
 
   .peri-fault-tooltip{position:fixed;z-index:10095;display:none;max-width:min(460px,calc(100vw - 24px));padding:12px 15px;border:1px solid #FCA5A5;border-radius:9px;background:#fff;color:#7F1D1D;box-shadow:0 10px 28px rgba(15,23,42,.22);font-size:17px;line-height:1.7;white-space:normal;overflow-wrap:anywhere;pointer-events:none}.peri-fault-tooltip.open{display:block}
+
+  /* OTA订单悬浮详情：独立样式配置，不影响原生下拉框及其他表单控件 */
+  :root {
+    --ota-hover-bg:#FFFFFF;
+    --ota-hover-text:#0F172A;
+    --ota-hover-muted:#64748B;
+    --ota-hover-border:#DCE3EF;
+    --ota-hover-accent:#4F46E5;
+    --ota-hover-shadow:0 14px 38px rgba(15,23,42,.20);
+    --ota-hover-radius:12px;
+  }
+  .ota-order-hover-card{position:fixed;z-index:12000;display:none;width:min(360px,calc(100vw - 24px));padding:14px 15px;background:var(--ota-hover-bg);color:var(--ota-hover-text);border:1px solid var(--ota-hover-border);border-radius:var(--ota-hover-radius);box-shadow:var(--ota-hover-shadow);font-size:12px;line-height:1.55;pointer-events:auto}
+  .ota-order-hover-card.is-visible{display:block}
+  .ota-order-hover-card .ota-hover-title{font-size:14px;font-weight:700;margin-bottom:8px;color:var(--ota-hover-accent);overflow-wrap:anywhere}
+  .ota-order-hover-card .ota-hover-grid{display:grid;grid-template-columns:74px minmax(0,1fr);gap:5px 8px}
+  .ota-order-hover-card .ota-hover-label{color:var(--ota-hover-muted)}
+  .ota-order-hover-card .ota-hover-value{color:var(--ota-hover-text);overflow-wrap:anywhere}
+
 </style>
 </head>
 <body>
@@ -1419,7 +1437,7 @@
         </div>
         <div class="form-group" id="ciOnlineOrderPickerGroup" style="display:none;">
           <label class="form-label">该平台全部订单（不可核销订单会禁用）</label>
-          <select id="ciOnlineOrderSelect" onchange="onSelectPlatformOrder()"></select>
+          <select id="ciOnlineOrderSelect" onchange="onSelectPlatformOrder();refreshOtaOrderHoverDetail()" onmouseenter="showOtaOrderHoverDetail()" onmouseleave="hideOtaOrderHoverDetail()" onfocus="showOtaOrderHoverDetail()" onblur="hideOtaOrderHoverDetail()"></select>
         </div>
         <div class="form-group" id="ciOnlineOrderNoGroup" style="display:none;">
           <label class="form-label">平台订单号</label>
@@ -3842,6 +3860,67 @@ function onOnlinePlatformChange() {
     if (firstAvailable) sel.value = firstAvailable.orderNo;
   }
   onSelectPlatformOrder();
+}
+
+
+/* OTA订单悬浮详情：与下拉框分离的独立展示层 */
+const OTA_ORDER_HOVER_STYLE = {
+  maxWidth: 360,
+  offset: 8
+};
+let otaOrderHoverHideTimer = null;
+function ensureOtaOrderHoverCard(){
+  let card=document.getElementById('otaOrderHoverCard');
+  if(card)return card;
+  card=document.createElement('div');
+  card.id='otaOrderHoverCard';
+  card.className='ota-order-hover-card';
+  card.setAttribute('role','tooltip');
+  card.addEventListener('mouseenter',()=>{if(otaOrderHoverHideTimer)clearTimeout(otaOrderHoverHideTimer);});
+  card.addEventListener('mouseleave',hideOtaOrderHoverDetail);
+  document.body.appendChild(card);
+  return card;
+}
+function showOtaOrderHoverDetail(){
+  const sel=document.getElementById('ciOnlineOrderSelect');
+  const orderNo=sel?.value;
+  const order=(state.onlineOrders||[]).find(o=>String(o.orderNo)===String(orderNo));
+  if(!sel||!order)return hideOtaOrderHoverDetail();
+  const card=ensureOtaOrderHoverCard();
+  const esc=v=>String(v??'—').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const booked=Math.max(1,Number(order.bookedRooms||1));
+  const redeemed=Math.max(0,Number(order.redeemedRooms??0));
+  const remaining=Math.max(0,booked-redeemed);
+  const rows=[
+    ['入住人',order.guestName||'未提供'],
+    ['房型',order.roomTypeHint||'未注明'],
+    ['入住日期',order.platformStayRange||'未提供'],
+    ['房间数量',booked+'间（已办理'+redeemed+'间，剩余'+remaining+'间）'],
+    ['入住晚数',Number(order.days||1)+'晚'],
+    ['订单号',order.orderNo||'—'],
+    ['平台',order.platform||'—'],
+    ['酒店底价','¥'+Number(order.bottomPrice||0).toFixed(2)],
+    ['平台状态',getOtaPlatformStatusLabel(order)],
+    ['PMS状态',getOtaPmsStatusLabel(order)]
+  ];
+  card.innerHTML='<div class="ota-hover-title">OTA订单详情</div><div class="ota-hover-grid">'+rows.map(([k,v])=>'<div class="ota-hover-label">'+esc(k)+'</div><div class="ota-hover-value">'+esc(v)+'</div>').join('')+'</div>';
+  const rect=sel.getBoundingClientRect();
+  card.classList.add('is-visible');
+  const width=Math.min(OTA_ORDER_HOVER_STYLE.maxWidth,window.innerWidth-24);
+  card.style.width=width+'px';
+  const cardHeight=card.offsetHeight;
+  let left=Math.min(Math.max(12,rect.left),window.innerWidth-width-12);
+  let top=rect.bottom+OTA_ORDER_HOVER_STYLE.offset;
+  if(top+cardHeight>window.innerHeight-12)top=Math.max(12,rect.top-cardHeight-OTA_ORDER_HOVER_STYLE.offset);
+  card.style.left=left+'px';
+  card.style.top=top+'px';
+}
+function hideOtaOrderHoverDetail(){
+  if(otaOrderHoverHideTimer)clearTimeout(otaOrderHoverHideTimer);
+  otaOrderHoverHideTimer=setTimeout(()=>document.getElementById('otaOrderHoverCard')?.classList.remove('is-visible'),160);
+}
+function refreshOtaOrderHoverDetail(){
+  if(document.getElementById('otaOrderHoverCard')?.classList.contains('is-visible'))showOtaOrderHoverDetail();
 }
 
 function onSelectPlatformOrder() {
