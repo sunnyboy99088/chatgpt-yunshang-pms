@@ -571,7 +571,7 @@
     position: relative;
   }
   .peri-img-4x3.compact {
-    width: 72px;
+    width: 112px;
   }
   .peri-img-4x3.sm {
     width: 56px;
@@ -643,6 +643,27 @@
     box-shadow: var(--shadow-md);
     border-color: #CBD5E1;
   }
+  .peri-stock-actions {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 3px;
+    width: 100%;
+  }
+  .peri-stock-actions .btn-sm {
+    min-width: 0;
+    min-height: 27px;
+    height: 27px;
+    padding: 2px 1px;
+    font-size: 10px;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: clip;
+  }
+  @media (max-width: 380px) {
+    .peri-stock-actions .btn-sm { font-size: 9px; }
+  }
+
   .peri-status-badge {
     display: inline-flex;
     align-items: center;
@@ -1780,11 +1801,11 @@
   </div>
 </div>
 
-<!-- ==================== 弹窗9：送返厂维修 ==================== -->
+<!-- ==================== 弹窗9：送售后维修 ==================== -->
 <div class="modal-backdrop" id="sendRepairModal">
   <div class="modal-box" style="max-width:480px;">
     <div class="modal-header">
-      <span id="sendRepairTitle">送返厂维修（管理员及超级管理员）</span>
+      <span id="sendRepairTitle">送售后维修（管理员及超级管理员）</span>
       <button class="modal-close" onclick="closeModal('sendRepairModal')">×</button>
     </div>
     <div class="modal-body">
@@ -1804,7 +1825,7 @@
         </div>
         <div class="form-group">
           <label class="form-label">售后联系人或售后地址 *</label>
-          <input type="text" id="sendRepairContact" placeholder="必填：如：XX市高新区返厂维修中心3楼">
+          <input type="text" id="sendRepairContact" placeholder="必填：如：XX市高新区售后维修中心3楼">
         </div>
         <div class="form-group">
           <label class="form-label">联系电话 *</label>
@@ -1814,16 +1835,16 @@
     </div>
     <div class="modal-footer">
       <button class="btn-secondary" onclick="closeModal('sendRepairModal')">取消</button>
-      <button class="btn-warning" onclick="submitSendRepair()">确认送返厂维修</button>
+      <button class="btn-warning" onclick="submitSendRepair()">确认送售后维修</button>
     </div>
   </div>
 </div>
 
-<!-- ==================== 弹窗10：返厂维修确认 ==================== -->
+<!-- ==================== 弹窗10：售后维修确认 ==================== -->
 <div class="modal-backdrop" id="finishRepairModal">
   <div class="modal-box" style="max-width:460px;">
     <div class="modal-header">
-      <span>返厂维修结果确认（管理员及超级管理员）</span>
+      <span>售后维修结果确认（管理员及超级管理员）</span>
       <button class="modal-close" onclick="closeModal('finishRepairModal')">×</button>
     </div>
     <div class="modal-body">
@@ -1903,11 +1924,11 @@
   </div>
 </div>
 
-<!-- ==================== 弹窗15：报损转返厂维修 ==================== -->
+<!-- ==================== 弹窗15：报损转售后维修 ==================== -->
 <div class="modal-backdrop" id="damageToFactoryModal">
   <div class="modal-box" style="max-width:460px;">
     <div class="modal-header">
-      <span>报损转返厂维修</span>
+      <span>报损转售后维修</span>
       <button class="modal-close" onclick="closeModal('damageToFactoryModal')">×</button>
     </div>
     <div class="modal-body">
@@ -1929,7 +1950,7 @@
     </div>
     <div class="modal-footer">
       <button class="btn-secondary" onclick="closeModal('damageToFactoryModal')">取消</button>
-      <button class="btn-warning" onclick="submitDamageToFactoryRepair()">确认转入返返厂维修</button>
+      <button class="btn-warning" onclick="submitDamageToFactoryRepair()">确认转入售后维修</button>
     </div>
   </div>
 </div>
@@ -4840,7 +4861,7 @@ function renderPeripheralsPage() {
     <div class="card" style="margin-bottom:16px;border-left:4px solid #DC2626;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
         <div style="font-weight:700;font-size:15px;">外设报损清单（待处理 ${state.damageList.length} 条 · 不扣押金）</div>
-        <span style="font-size:12px;color:#64748B;">管理员可对报损记录选择【报损修复】或【返返厂维修】处理后，该记录将自动从报损清单移除</span>
+        <span style="font-size:12px;color:#64748B;">管理员可对报损记录选择【报损修复】或【售后维修】处理后，该记录将自动从报损清单移除</span>
       </div>
       <div class="table-wrap">
         <table>
@@ -4870,7 +4891,7 @@ function renderPeripheralsPage() {
                 <td>
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                     <button class="btn-success btn-sm" ${canRepair ? '' : 'disabled'} onclick="repairDamagedItem('${d.id}')">报损修复</button>
-                    <button class="btn-warning btn-sm" ${canRepair ? '' : 'disabled'} onclick="openDamageToFactoryModal('${d.id}')">返厂维修</button>
+                    <button class="btn-warning btn-sm" ${canRepair ? '' : 'disabled'} onclick="openDamageToFactoryModal('${d.id}')">售后维修</button>
                   </div>
                 </td>
               </tr>
@@ -4881,11 +4902,11 @@ function renderPeripheralsPage() {
     </div>
   ` : '';
 
-  // 3. 返厂维修中清单：有数据才生成 HTML，否则隐藏
+  // 3. 售后维修中清单：有数据才生成 HTML，否则隐藏
   const repairListHtml = state.repairItems.length > 0 ? `
     <div class="card" style="margin-bottom:18px;border-left:4px solid #EA580C;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-        <div style="font-weight:700;font-size:15px;">返厂维修中清单（共 ${state.repairItems.reduce((s, r) => s + r.qty, 0)} 件维修中）</div>
+        <div style="font-weight:700;font-size:15px;">售后维修中清单（共 ${state.repairItems.reduce((s, r) => s + r.qty, 0)} 件维修中）</div>
         <span style="font-size:12px;color:#64748B;">返修确认须填写售后联系人或公司联系电话及处理说明</span>
       </div>
       <div class="table-wrap">
@@ -4945,7 +4966,7 @@ function renderPeripheralsPage() {
     <div class="card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <div>
         <div style="font-weight:700;font-size:16px;">外设库存管理（共 ${state.peripherals.length} 款 · 总库存/在借/维修/可借严格守恒 · 16:9 图鉴）</div>
-        <div style="font-size:12px;color:#64748B;">${isAdmin ? '可新增外设；管理员可处理报损修复、返厂维修及报废；超级管理员拥有外设完整管理权限。鼠标悬停图片可看放大图。' : '收银员可新增外设、查看在借明细、按数量归还或报损（不扣押金）及查询流水。鼠标悬停图片可看放大图。'}</div>
+        <div style="font-size:12px;color:#64748B;">${isAdmin ? '可新增外设；管理员可处理报损修复、售后维修及报废；超级管理员拥有外设完整管理权限。鼠标悬停图片可看放大图。' : '收银员可新增外设、查看在借明细、按数量归还或报损（不扣押金）及查询流水。鼠标悬停图片可看放大图。'}</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn-primary" ${canAdd ? '' : 'disabled'} onclick="openAddPeriModal()">+ 新增外设</button>
@@ -5005,24 +5026,15 @@ function renderPeripheralsPage() {
               <span class="peri-total-tag">总计 ${st.total} 件</span>
             </div>
 
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-              <button class="btn-secondary btn-sm" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="openEditPeriModal('${p.id}')">修改外设</button>
-              <button class="btn-secondary btn-sm" ${['admin','director'].includes(state.role) ? '' : 'disabled'} onclick="openAdjustStockModal('${p.id}')">补库 / 减库</button>
-              <button class="btn-amber-soft btn-sm" ${canRepair && st.available > 0 ? '' : 'disabled'} onclick="openSendRepairModal('${p.id}')">送返厂维修</button>
+            <div class="peri-stock-actions">
+              <button class="btn-secondary btn-sm" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="openEditPeriModal('${p.id}')">修改</button>
+              <button class="btn-secondary btn-sm" ${['admin','director'].includes(state.role) ? '' : 'disabled'} onclick="openAdjustStockModal('${p.id}')">补库/减库</button>
+              <button class="btn-amber-soft btn-sm" ${canRepair && st.available > 0 ? '' : 'disabled'} onclick="openSendRepairModal('${p.id}')">售后维修</button>
               ${p.active
-                ? `<button class="btn-rose-soft btn-sm" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="offShelfPeripheral('${p.id}')">下架外设</button>`
-                : `<button class="btn-indigo-soft btn-sm" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="onShelfPeripheral('${p.id}')">重新上架</button>`}
+                ? `<button class="btn-rose-soft btn-sm" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="offShelfPeripheral('${p.id}')">下架</button>`
+                : `<button class="btn-indigo-soft btn-sm" ${['admin','director','cashier'].includes(state.role) ? '' : 'disabled'} onclick="onShelfPeripheral('${p.id}')">上架</button>`}
+              <button class="btn-danger btn-sm" ${['admin','director'].includes(state.role) && deletable ? '' : 'disabled'} title="${deletable ? '删除该外设' : '需先下架且总库存为0才能删除'}" onclick="deletePeripheralItem('${p.id}')">删除外设</button>
             </div>
-
-            <button
-              class="btn-danger btn-sm"
-              style="width:100%;height:30px;font-size:11.5px;"
-              ${['admin','director'].includes(state.role) && deletable ? '' : 'disabled'}
-              title="${deletable ? '删除该外设' : '需先下架且总库存为0才能删除'}"
-              onclick="deletePeripheralItem('${p.id}')"
-            >
-              删除外设（需库存0且下架）
-            </button>
           </div>
         `;
       }).join('') : '<div class="card" style="grid-column:1/-1;text-align:center;color:#64748B;padding:24px;">未找到匹配的外设，请切换分类或清空搜索关键词</div>'}
@@ -5103,7 +5115,7 @@ async function repairDamagedItem(dmgId) {
 }
 
 function openDamageToFactoryModal(dmgId) {
-  if (!canManagePeripheralRepair()) { showToast('仅管理员及超级管理员可转返厂维修', 'error'); return; }
+  if (!canManagePeripheralRepair()) { showToast('仅管理员及超级管理员可转售后维修', 'error'); return; }
   const dmg = state.damageList.find(d => d.id === dmgId);
   if (!dmg) return;
   state.modalCtx.dmgToFactoryId = dmgId;
@@ -5123,7 +5135,7 @@ async function submitDamageToFactoryRepair() {
   try {
     await callPeripheralServerAction({ action: 'damage_to_repair', incidentId: dmgId, fault, contact, address });
     const boot = await fetch('/api/bootstrap').then(r => r.json()); if (boot.ok && boot.state) Object.assign(state, boot.state);
-    closeModal('damageToFactoryModal'); reconcileAllPeripherals(); showToast(`已将 ${dmg.qty} 件【${dmg.periName}】转入返厂维修`, 'success'); renderAll();
+    closeModal('damageToFactoryModal'); reconcileAllPeripherals(); showToast(`已将 ${dmg.qty} 件【${dmg.periName}】转入售后维修`, 'success'); renderAll();
   } catch (e) { showToast(e.message, 'error'); }
 }
 
@@ -5452,14 +5464,14 @@ async function submitAdjustStock() {
 }
 
 function openSendRepairModal(periId) {
-  if (!canManagePeripheralRepair()) { showToast('仅管理员及超级管理员可送返厂维修', 'error'); return; }
+  if (!canManagePeripheralRepair()) { showToast('仅管理员及超级管理员可送售后维修', 'error'); return; }
   reconcileAllPeripherals();
   const p = state.peripherals.find(x => x.id === periId);
   if (!p) return;
   const st = reconcilePeripheralStock(p);
   if (st.available <= 0) { showToast('当前没有可借库存可送修', 'warn'); return; }
   state.modalCtx.repairPeriId = periId;
-  document.getElementById('sendRepairTitle').textContent = `送返厂维修 · ${p.name}`;
+  document.getElementById('sendRepairTitle').textContent = `送售后维修 · ${p.name}`;
   document.getElementById('sendRepairInfoBox').innerHTML = `当前可借：<strong>${st.available} 件</strong> · 当前维修中：<strong>${st.repair} 件</strong>`;
   const qtyInp = document.getElementById('sendRepairQty');
   qtyInp.max = st.available;
@@ -5478,7 +5490,7 @@ async function submitSendRepair() {
   try {
     await callPeripheralServerAction({ action: 'send_repair', periId: p.id, qty, fault, contact, address });
     const boot = await fetch('/api/bootstrap').then(r => r.json()); if (boot.ok && boot.state) Object.assign(state, boot.state);
-    reconcileAllPeripherals(); closeModal('sendRepairModal'); showToast(`【${p.name}】${qty} 件已由服务端转入返厂维修`, 'warn'); renderAll();
+    reconcileAllPeripherals(); closeModal('sendRepairModal'); showToast(`【${p.name}】${qty} 件已由服务端转入售后维修`, 'warn'); renderAll();
   } catch (e) { showToast(e.message, 'error'); }
 }
 
