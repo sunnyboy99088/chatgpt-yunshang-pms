@@ -994,11 +994,11 @@
   /* OTA订单选择：保留原生Select外观，展开列表采用同尺寸轻量原生风格 */
   .ota-native-menu{position:fixed;z-index:10080;display:none;max-height:280px;overflow-y:auto;overflow-x:hidden;background:Canvas;border:1px solid;padding:2px 0;color:CanvasText;color-scheme:light dark}
   .ota-native-menu.open{display:block}
-  .ota-native-option{display:block;width:100%;height:30px;min-height:30px;padding:4px 8px;border:0;border-radius:0;background:Canvas;color:CanvasText;text-align:left;font:menu;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
+  .ota-native-option{display:block;width:100%;height:30px;min-height:30px;padding:4px 8px;border:0;border-radius:0;background:Canvas;color:inherit;text-align:left;font:inherit;font-size:inherit;line-height:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
   .ota-native-option:hover{background:Highlight;color:HighlightText}
   .ota-native-option:disabled{color:GrayText;background:Canvas}
   .ota-native-option:disabled:hover{background:Canvas;color:GrayText}
-  .ota-native-tooltip{position:fixed;z-index:10090;display:none;max-width:min(380px,calc(100vw - 24px));padding:10px 12px;border:1px solid #C7D2FE;border-radius:9px;background:#fff;color:#1E293B;box-shadow:0 10px 28px rgba(15,23,42,.22);font-size:12px;line-height:1.65;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
+  .ota-native-tooltip{position:fixed;z-index:10090;display:none;max-width:min(380px,calc(100vw - 24px));padding:11px 13px;border:1px solid #C7D2FE;border-radius:9px;background:#fff;color:#1E293B;box-shadow:0 10px 28px rgba(15,23,42,.22);font-size:14px;line-height:1.7;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
   .ota-native-tooltip strong{color:#3730A3}
   .ota-native-tooltip.open{display:block}
 
@@ -3862,7 +3862,9 @@ function openOtaNativeOrderMenu() {
   menu.style.borderRadius=cs.borderRadius||'0px';
   menu.style.backgroundColor=cs.backgroundColor||'Canvas';
   menu.style.color=cs.color||'CanvasText';
-  menu.style.font=cs.font||'menu';
+  menu.style.font=cs.font||'inherit';
+  menu.style.fontSize=cs.fontSize||'inherit';
+  menu.style.lineHeight=cs.lineHeight||'normal';
   menu.style.left=r.left+'px'; menu.style.top=(r.bottom+2)+'px'; menu.style.width=r.width+'px';
   menu.style.maxWidth='min('+r.width+'px, calc(100vw - '+Math.max(8,r.left)+'px))';
   menu.classList.add('open'); tip.classList.remove('open');
