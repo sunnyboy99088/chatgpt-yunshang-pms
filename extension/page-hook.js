@@ -1,6 +1,7 @@
 (() => {
   if (window.__YSPMS_OTA_HOOK__) return;
   window.__YSPMS_OTA_HOOK__ = true;
+  window.postMessage({ source: "YSPMS_OTA_HOOK_READY", hostname: location.hostname, at: Date.now() }, "*");
 
   const lastRequest = { meituan: null, ctrip: null };
   let ctripDetailTemplate = null;
