@@ -14,20 +14,6 @@
     }
   };
 
-  // 兼容不同版本 Chromium/360：由隔离世界 content script 注入页面主世界脚本。
-  try {
-    if (location.protocol === "https:" && (/(^|\.)meituan\.com$/i.test(location.hostname) || location.hostname === "ebooking.ctrip.com")) {
-      const script = document.createElement("script");
-      script.src = chrome.runtime.getURL("page-hook.js");
-      script.async = false;
-      script.onload = () => { try { script.remove(); } catch (_) {} };
-      script.onerror = () => { sendRuntimeMessage({ type: "OTA_HOOK_INJECTION_ERROR", message: "页面主世界脚本注入失败" }); try { script.remove(); } catch (_) {} };
-      (document.documentElement || document.head || document).appendChild(script);
-    }
-  } catch (error) {
-    sendRuntimeMessage({ type: "OTA_HOOK_INJECTION_ERROR", message: String(error?.message || error) });
-  }
-
   window.addEventListener("message", event => {
     if (event.source !== window) return;
     if (event.data?.source === "YSPMS_OTA_CAPTURE") {
