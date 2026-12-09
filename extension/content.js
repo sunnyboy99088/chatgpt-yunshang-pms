@@ -16,7 +16,7 @@
 
   // 兼容不同版本 Chromium/360：由隔离世界 content script 注入页面主世界脚本。
   try {
-    if (location.protocol === "https:" && (/(^|\\.)meituan\\.com$/i.test(location.hostname) || location.hostname === "ebooking.ctrip.com")) {
+    if (location.protocol === "https:" && (/(^|\.)meituan\.com$/i.test(location.hostname) || location.hostname === "ebooking.ctrip.com")) {
       const script = document.createElement("script");
       script.src = chrome.runtime.getURL("page-hook.js");
       script.async = false;
