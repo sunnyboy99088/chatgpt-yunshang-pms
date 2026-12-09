@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "云上电竞酒店 PMS OTA 自动同步",
-  "version": "1.0.5",
+  "version": "1.0.4",
   "description": "在已登录的美团/携程后台读取当前订单列表第一页，并同步到云上电竞酒店 PMS。",
   "permissions": [
     "storage",
@@ -23,22 +23,24 @@
         "https://ebooking.ctrip.com/*"
       ],
       "js": [
-        "content.js"
-      ],
-      "run_at": "document_start",
-      "all_frames": true
-    }
-  ],
-  "options_page": "options.html",
-  "web_accessible_resources": [
-    {
-      "resources": [
         "page-hook.js"
       ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    },
+    {
       "matches": [
         "https://*.meituan.com/*",
         "https://ebooking.ctrip.com/*"
-      ]
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "world": "ISOLATED",
+      "all_frames": true
     }
-  ]
+  ],
+  "options_page": "options.html"
 }
